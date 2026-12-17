@@ -35,48 +35,13 @@ public sealed partial class BrowserForm
     }
     private void UpdateTagOutline()
     {
-        selectedTag.ForeColor = Palette.Text;
-        selectedTag.BackColor = Color.Transparent;
-        selectedTag.Text = "表示範囲: " + (page?.SelectedLabel ?? "ページ全体");
-        tip.SetToolTip(selectedTag, page?.SelectedSelector);
         if (rulePreview != null)
             rulePreview.Text = page == null ? "ページを開くとサイト名と保存対象を確認できます。" : "サイト名：" + (page.SiteName ?? new Uri(page.Url).IdnHost) + "\nドメイン：" + new Uri(page.Url).IdnHost + "\n現在の範囲：" + (page.SelectedLabel ?? "ページ全体") + (page.SelectedSelector == null ? "\nタグ目次かコードビューで保存する範囲を選んでください。" : "\n保存すると、このドメインで次回からこの範囲だけを表示します。");
         if (saveRuleButton != null) saveRuleButton.Enabled = page?.SelectedSelector != null && !siteRules.LoadFailed;
-        if (outlineSource == page?.SourceHtml && tags.Controls.Count > 0)
-            return;
-        outlineSource = page?.SourceHtml;
-        var old = tags.Controls.Cast<Control>().Where(x => x != selectedTag).ToArray();
-        tags.Controls.Clear();
-        foreach (var control in old)
-            control.Dispose();
-        tags.Controls.Add(ChromeButton("ページ全体", () => SelectSection(null), 96));
-        Button? choose = null;
-        choose = ChromeButton("タグ目次 ▾", () =>
-        {
-            var menu = new ContextMenuStrip { ShowImageMargin = false };
-            ThemeMenu(menu);
-            var sourceUrl = page?.Url;
-            var sourceHtml = page?.SourceHtml;
-            if (sourceHtml is { } source)
-            foreach (var section in PageSections.Outline(source))
-            {
-                var item = new ToolStripMenuItem(new string(' ', Math.Min(12, section.Depth) * 2) + section.Label.Replace("&", "&&"), null, (_, _) => { if (page?.Url == sourceUrl && page?.SourceHtml == sourceHtml) SelectSection(section.Selector); });
-                menu.Items.Add(item);
-            }
-            if (menu.Items.Count == 0)
-                menu.Items.Add(new ToolStripMenuItem("ページを開いてください") { Enabled = false });
-            menu.Closed += (_, _) => BeginInvoke(() => menu.Dispose());
-            menu.Show(choose!, new Point(0, choose!.Height));
-        }, 110);
-        tags.Controls.Add(choose);
-        tags.Controls.Add(ChromeButton("コードビュー", ShowCodeView, 106));
-        var focus = ChromeButton(backgroundPriority ? "読書優先にする" : "背景優先にする", () => { }, 130);
-        focus.Click += (_, _) => { backgroundPriority = !backgroundPriority; reader.Visible = !backgroundPriority; focus.Text = backgroundPriority ? "読書優先にする" : "背景優先にする"; UpdatePageVideoPositions(); InvalidateBackdrop(); };
-        tags.Controls.Add(focus);
-        tags.Controls.Add(selectedTag);
-        AddBackgroundControls();
-        AddPageMediaControls();
+        BuildToolPanels();
+        RefreshBackgroundControls(); RefreshPageMediaControls(); RefreshPriorityButton();
     }
+
     private void SelectSection(string? selector)
     {
         if (page == null)

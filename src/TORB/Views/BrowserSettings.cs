@@ -219,7 +219,7 @@ public sealed partial class BrowserForm
         allReset.Margin = new Padding(0, 24, 0, 0);
         grid.Controls.Add(allReset, 0, row++);
         grid.SetColumnSpan(allReset, 2);
-        var clear = ChromeButton("閲覧内容を消去", () => { StopNavigation(); RetirePageMedia(); history.Clear(); historyIndex = -1; address.Clear(); page = null; rendered = null; reader.SetLinks([]); reader.Clear(); outlineSource = null; UpdateTagOutline(); SetFeedback("消去完了", Color.DimGray); Text = "TORB"; status.Text = "閲覧内容を消去しました。"; }, 255);
+        var clear = ChromeButton("閲覧内容を消去", () => { StopNavigation(); RetirePageMedia(); history.Clear(); historyIndex = -1; address.Clear(); page = null; rendered = null; reader.SetLinks([]); reader.Clear();  UpdateTagOutline(); SetFeedback("消去完了", Color.DimGray); Text = "TORB"; status.Text = "閲覧内容を消去しました。"; }, 255);
         clear.Dock = DockStyle.Fill;
         clear.Margin = new Padding(0, 10, 0, 0);
         grid.Controls.Add(clear, 0, row++);

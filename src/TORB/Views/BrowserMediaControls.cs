@@ -5,20 +5,27 @@ public sealed partial class BrowserForm
     private Button? backgroundImageToggle, backgroundVideoToggle, backgroundAudioToggle;
     private void AddBackgroundControls()
     {
-        backgroundImageToggle = ChromeButton("", () => SetBackgroundPreference(0), 122);
-        backgroundVideoToggle = ChromeButton("", () => SetBackgroundPreference(1), 122);
-        backgroundAudioToggle = ChromeButton("", () => SetBackgroundPreference(2), 112);
+        backgroundImageToggle = ChromeButton("", () => SetBackgroundPreference(0), 98);
+        backgroundVideoToggle = ChromeButton("", () => SetBackgroundPreference(1), 98);
+        backgroundAudioToggle = ChromeButton("", () => SetBackgroundPreference(2), 88);
         backgroundImageToggle.Name = "ToggleBackgroundImages";
         backgroundVideoToggle.Name = "ToggleBackgroundVideos";
         backgroundAudioToggle.Name = "ToggleBackgroundAudio";
-        tags.Controls.Add(backgroundImageToggle); tags.Controls.Add(backgroundVideoToggle); tags.Controls.Add(backgroundAudioToggle);
+        backgroundTools.Controls.Add(backgroundImageToggle); backgroundTools.Controls.Add(backgroundVideoToggle); backgroundTools.Controls.Add(backgroundAudioToggle);
+        var settings = ChromeButton("背景を設定", () => { SetSettingsOpen(true); settingsPanel!.AutoScrollPosition = Point.Empty; }, 100);
+        settings.Name = "OpenBackgroundSettings"; backgroundTools.Controls.Add(settings);
         RefreshBackgroundControls();
     }
     private void RefreshBackgroundControls()
     {
-        if (backgroundImageToggle != null) backgroundImageToggle.Text = "背景画像 " + (appearance.Current.ShowBackgroundImages ? "ON" : "OFF");
-        if (backgroundVideoToggle != null) backgroundVideoToggle.Text = "背景動画 " + (appearance.Current.ShowBackgroundVideos ? "ON" : "OFF");
-        if (backgroundAudioToggle != null) backgroundAudioToggle.Text = "背景音 " + (appearance.Current.IsBackgroundMuted ? "OFF" : "ON");
+        bool video = appearance.Current.VideoFile != null || appearance.Current.VideoFolder != null;
+        bool image = appearance.Current.BackgroundFile != null || appearance.Current.SlideshowFolder != null;
+        if (backgroundImageToggle != null) backgroundImageToggle.Visible = image && !video;
+        if (backgroundVideoToggle != null) backgroundVideoToggle.Visible = video;
+        if (backgroundAudioToggle != null) backgroundAudioToggle.Visible = video;
+        if (backgroundImageToggle != null) backgroundImageToggle.Text = "画像 " + (appearance.Current.ShowBackgroundImages ? "ON" : "OFF");
+        if (backgroundVideoToggle != null) backgroundVideoToggle.Text = "動画 " + (appearance.Current.ShowBackgroundVideos ? "ON" : "OFF");
+        if (backgroundAudioToggle != null) backgroundAudioToggle.Text = "音声 " + (appearance.Current.IsBackgroundMuted ? "OFF" : "ON");
     }
     private void SetBackgroundPreference(int kind)
     {

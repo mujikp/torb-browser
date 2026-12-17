@@ -32,16 +32,16 @@ public sealed partial class BrowserForm
     internal TorWebClient? PageMediaTransportForTests;
     private void AddPageMediaControls()
     {
-        pageImageToggle = ChromeButton("", () => SetPageMediaPreference(false), 126);
-        pageVideoToggle = ChromeButton("", () => SetPageMediaPreference(true), 126);
+        pageImageToggle = ChromeButton("", () => SetPageMediaPreference(false), 80);
+        pageVideoToggle = ChromeButton("", () => SetPageMediaPreference(true), 80);
         pageImageToggle.Name = "TogglePageImages"; pageVideoToggle.Name = "TogglePageVideos";
-        tags.Controls.Add(pageImageToggle); tags.Controls.Add(pageVideoToggle);
+        pageTools.Controls.Add(pageImageToggle); pageTools.Controls.Add(pageVideoToggle);
         RefreshPageMediaControls();
     }
     private void RefreshPageMediaControls()
     {
-        if (pageImageToggle != null) pageImageToggle.Text = "ページ画像 " + (appearance.Current.ShowPageImages ? "ON" : "OFF");
-        if (pageVideoToggle != null) pageVideoToggle.Text = "ページ動画 " + (appearance.Current.ShowPageVideos ? "ON" : "OFF");
+        if (pageImageToggle != null) pageImageToggle.Text = "画像 " + (appearance.Current.ShowPageImages ? "ON" : "OFF");
+        if (pageVideoToggle != null) pageVideoToggle.Text = "動画 " + (appearance.Current.ShowPageVideos ? "ON" : "OFF");
     }
     private void SetPageMediaPreference(bool video)
     {

@@ -33,11 +33,9 @@ public sealed partial class BrowserForm
     }
     private ThemePalette Palette => ThemePalette.For(appearance.Current.Mode);
     private readonly Label stateBadge = new BackdropLabel() { Text = "READY", Width = 112, TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Right, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
-    private readonly FlowLayoutPanel tags = new BackdropFlowLayoutPanel() { Name = "TagOutline", Dock = DockStyle.Top, MinimumSize = new Size(0, 42), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 4), WrapContents = true, AutoScroll = false };
+    private readonly FlowLayoutPanel tags = new BackdropFlowLayoutPanel() { Name = "TagOutline", Dock = DockStyle.Top, MinimumSize = new Size(0, 34), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 1, 10, 3), WrapContents = false, AutoScroll = false };
     private Label? rulePreview;
-    private readonly Label selectedTag = new BackdropLabel() { AutoSize = false, Width = 240, Height = 32, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
     private ListBox? ruleList;
-    private string? outlineSource;
     private bool HasBackdrop => backgroundImage != null && ((appearance.Current.VideoFile != null || appearance.Current.VideoFolder != null) ? appearance.Current.ShowBackgroundVideos : appearance.Current.ShowBackgroundImages);
     private static Bitmap DecodeBackground(string path)
     {
@@ -343,6 +341,7 @@ public sealed partial class BrowserForm
         reader.TransparentBackdrop = HasBackdrop;
         reader.TextShadowOpacity = appearance.Current.MenuOpacity;
         RefreshBackgroundControls();
+        RefreshPriorityButton();
         tip.BackColor = p.Surface;
         tip.ForeColor = p.Text;
         Render();

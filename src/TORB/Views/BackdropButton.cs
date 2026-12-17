@@ -3,6 +3,7 @@ namespace TORB;
 internal sealed class BackdropButton : Button, IBackdropSurface
 {
     private bool isHovered, isPressed;
+    internal bool IsSelectedTab;
     internal BackdropButton()
     {
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.SupportsTransparentBackColor, true);
@@ -23,6 +24,11 @@ internal sealed class BackdropButton : Button, IBackdropSurface
         if (FindForm() is not BrowserForm) { base.OnPaint(e); return; }
         OnPaintBackground(e);
         OverlayText.Draw(this, e.Graphics, ClientRectangle, TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (IsSelectedTab)
+        {
+            using var underline = new Pen(ForeColor, 2);
+            e.Graphics.DrawLine(underline, 7, Height - 2, Width - 7, Height - 2);
+        }
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3, -3), ForeColor, Color.Transparent);
     }
 }

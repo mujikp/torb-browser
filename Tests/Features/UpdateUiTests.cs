@@ -8,6 +8,8 @@ internal static class UpdateUiTests
 {
     private static readonly BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Instance;
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    private delegate bool VisitWindow(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow visit, IntPtr state);
     private static int passed;
     private static object? Field(object value, string name) => value.GetType().GetField(name, Flags)!.GetValue(value);
     private static object? Call(object value, string name, params object?[] args) => value.GetType().GetMethod(name, Flags)!.Invoke(value, args);
@@ -34,7 +36,14 @@ internal static class UpdateUiTests
         Wait(() => task.IsCompleted);
         task.GetAwaiter().GetResult();
     }
-    private static Button Button(BrowserForm browser, string name) => Controls(browser).OfType<Button>().Single(item => item.Name == name);
+    private static Button Button(BrowserForm browser, string name)
+    {
+        if (name.StartsWith("ToggleBackground"))
+            Call(browser, "SelectToolTab", true);
+        if (name.StartsWith("TogglePage"))
+            Call(browser, "SelectToolTab", false);
+        return Controls(browser).OfType<Button>().Single(item => item.Name == name);
+    }
     internal static void Run()
     {
         Application.EnableVisualStyles();
@@ -136,10 +145,28 @@ internal static class UpdateUiTests
         Application.DoEvents();
         Button(form, "ToggleBackgroundImages").PerformClick();
         Check(!appearance.Current.ShowBackgroundImages && appearance.Current.ShowBackgroundVideos && appearance.Current.IsBackgroundMuted, "background image toggle is independent of video and audio");
+        var imageAppearance = appearance.Current;
+        appearance.Save(imageAppearance with
+        {
+            BackgroundFile = null,
+            SlideshowFolder = null,
+            VideoFile = Path.Combine(fixtures, "01-red.mp4")
+        });
+        Call(form, "ReloadBackground");
+        Call(form, "ApplyAppearance");
+        Check(!Button(form, "ToggleBackgroundImages").Visible && Button(form, "ToggleBackgroundVideos").Visible && Button(form, "ToggleBackgroundAudio").Visible, "video background exposes only video and audio controls");
         Button(form, "ToggleBackgroundAudio").PerformClick();
         Check(!appearance.Current.IsBackgroundMuted && !((WindowsVideoPlaylist)Field(form, "videoPlayer")!).IsMuted && !appearance.Current.ShowBackgroundImages, "audio toggle only changes this application's player mute preference");
         Button(form, "ToggleBackgroundAudio").PerformClick();
-        Button(form, "ToggleBackgroundImages").PerformClick();
+        appearance.Save(imageAppearance with
+        {
+            ShowBackgroundImages = true
+        });
+        Call(form, "ReloadBackground");
+        Call(form, "ApplyAppearance");
+        Check(Button(form, "ToggleBackgroundImages").Visible && !Button(form, "ToggleBackgroundVideos").Visible && !Button(form, "ToggleBackgroundAudio").Visible, "image background exposes no inactive video or audio toggles");
+        VerifyToolTabs(form);
+        VerifyScopeMenu(form, navigations);
 
         Button(form, "TogglePageVideos").PerformClick();
         var videos = reader.Parent!.Controls.OfType<PageVideoView>().ToArray();
@@ -215,6 +242,60 @@ internal static class UpdateUiTests
         form.Close();
         Wait(() => form.IsDisposed);
         Check(!File.Exists(closingFile) && !Directory.Exists(Path.GetDirectoryName(closingFile)!), "normal browser close with an active page video removes its owned file and directory");
+    }
+    private static void VerifyToolTabs(BrowserForm form)
+    {
+        Check(!Controls(form).Any(control => control.Text.StartsWith("表示範囲:") || control is Button && control.Text == "ページ全体"), "redundant range label and ambiguous full-page button are absent");
+        Call(form, "SelectToolTab", false);
+        Check(Controls(form).Single(control => control.Name == "PageTools").Visible && !Controls(form).Single(control => control.Name == "BackgroundTools").Visible && Button(form, "SelectReadingScope").Text == "読む範囲 ▾", "page tab contains a clearly named scope selector");
+        foreach (var width in new[] { 800, 1164 })
+        {
+            form.ClientSize = new Size(width, 812);
+            Application.DoEvents();
+            foreach (bool background in new[] { false, true })
+            {
+                Call(form, "SelectToolTab", background);
+                Application.DoEvents();
+                var panel = Controls(form).Single(control => control.Name == (background ? "BackgroundTools" : "PageTools"));
+                Check(panel.Height <= 34 && panel.Controls.Cast<Control>().Where(control => control.Visible).All(control => panel.ClientRectangle.Contains(control.Bounds)), "selected tool tab fits one compact row at width " + width);
+            }
+            var header = Controls(form).Single(control => control.Name == "ReaderToolTabs");
+            Check(header.Height <= 40 && header.Controls.Cast<Control>().All(control => header.ClientRectangle.Contains(control.Bounds)), "tabs and adjacent status fit the compact header at width " + width);
+        }
+        var logo = Controls(form).Single(control => control.Name == "BrandLogo");
+        using var logoImage = new Bitmap(logo.Width, logo.Height);
+        logo.DrawToBitmap(logoImage, logo.ClientRectangle);
+        Check(logoImage.GetPixel(logo.Width / 2, logo.Height / 4).B > 90 && logoImage.GetPixel(logo.Width / 2, logo.Height / 4).R < 150, "toolbar logo white fill reveals the synthetic blue background");
+        form.ClientSize = new Size(1164, 812);
+        Call(form, "SelectToolTab", false);
+        Application.DoEvents();
+    }
+    private static void VerifyScopeMenu(BrowserForm form, List<string> navigations)
+    {
+        ContextMenuStrip Open()
+        {
+            Button(form, "SelectReadingScope").PerformClick();
+            Application.DoEvents();
+            ContextMenuStrip? menu = null;
+            EnumWindows((window, _) => { if (Control.FromHandle(window) is ContextMenuStrip { Name: "ReadingScopeMenu", Visible: true } current) menu = current; return true; }, IntPtr.Zero);
+            Check(menu != null, "actual scope button opens the tag table of contents");
+            return menu!;
+        }
+        int requests = navigations.Count;
+        var selected = Open();
+        selected.Items.OfType<ToolStripMenuItem>().First(item => item.Text?.Contains("article") == true).PerformClick();
+        selected.Close();
+        Application.DoEvents();
+        Check(((TextPage)Field(form, "page")!).SelectedSelector != null, "selecting an actual tag menu item reaches the normal partial-view handler");
+        var entire = Open();
+        ((ToolStripMenuItem)entire.Items[0]).PerformClick();
+        entire.Close();
+        Application.DoEvents();
+        Check(((TextPage)Field(form, "page")!).SelectedSelector == null && navigations.Count == requests, "show entire page returns to the captured whole HTML without a new request");
+        var tab = Button(form, "PageToolsTab");
+        typeof(Control).GetMethod("OnKeyDown", Flags)!.Invoke(tab, [new KeyEventArgs(Keys.Right)]);
+        Check(Controls(form).Single(control => control.Name == "BackgroundTools").Visible && (bool)Field(Button(form, "BackgroundToolsTab"), "IsSelectedTab")!, "keyboard right arrow selects the background tab and its visible selection underline");
+        Call(form, "SelectToolTab", false);
     }
     private static bool Near(Color actual, Color expected) => Math.Abs(actual.R - expected.R) <= 2 && Math.Abs(actual.G - expected.G) <= 2 && Math.Abs(actual.B - expected.B) <= 2;
 }
