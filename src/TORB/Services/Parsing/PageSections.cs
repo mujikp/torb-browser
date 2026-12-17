@@ -52,28 +52,45 @@ public static class PageSections
     internal static string DescribeElement(IElement element)
     {
         string Describe(IElement current) => current.LocalName + (string.IsNullOrWhiteSpace(current.Id) ? "" : "#" + current.Id);
-        var role = element.LocalName switch { "main" => "本文", "article" => "記事", "nav" => "ナビゲーション", "aside" => "補足欄", "header" => "ヘッダー", "footer" => "フッター", _ => "選択した範囲" };
+        var role = element.LocalName switch
+        {
+            "main" => "本文",
+            "article" => "記事",
+            "nav" => "ナビゲーション",
+            "aside" => "補足欄",
+            "header" => "ヘッダー",
+            "footer" => "フッター",
+            _ => "選択した範囲"
+        };
         var context = element.Closest("main,article,[role='main']");
         var label = role + "（" + Describe(element) + "）";
-        if (context != null && context != element) label = Describe(context) + " 内の " + label;
+        if (context != null && context != element)
+            label = Describe(context) + " 内の " + label;
         return label.Length > 300 ? label[..300] : label;
     }
-    public static TextPage Select(TextPage page, string? selector) => page.SourceHtml is { } html ? PageParser.Parse(html, page.Url, selector: selector, allowHttpReferences: page.HttpReferencesApproved) : page;
+    public static TextPage Select(TextPage page, string? selector) => page.SourceHtml is { } html ? PageParser.ParseStyled(html, page.Url, selector: selector, allowHttpReferences: page.HttpReferencesApproved, isCssEnabled: page.IsCssEnabled) with { IsScriptEnabled = page.IsScriptEnabled, OriginalSourceHtml = page.OriginalSourceHtml } : page;
     public static TextPage ApplySaved(TextPage page, SiteRuleStore rules) => rules.Items.FirstOrDefault(x => x.Domain == new Uri(page.Url).IdnHost) is { } rule ? Select(page, rule.Selector) : page;
     public static PageSection? FromSourceSelection(string html, int start, int length)
     {
-        if (html.Length == 0 || start < 0 || start >= html.Length) return null;
-        while (start < html.Length && char.IsWhiteSpace(html[start])) start++;
-        if (start >= html.Length) return null;
+        if (html.Length == 0 || start < 0 || start >= html.Length)
+            return null;
+        while (start < html.Length && char.IsWhiteSpace(html[start]))
+            start++;
+        if (start >= html.Length)
+            return null;
         var opening = html.LastIndexOf('<', start);
-        if (opening < 0 || opening + 1 >= html.Length || html[opening + 1] is '/' or '!' or '?') return null;
+        if (opening < 0 || opening + 1 >= html.Length || html[opening + 1] is '/' or '!' or '?')
+            return null;
         var end = html.IndexOf('>', opening);
-        if (end < start) return null;
+        if (end < start)
+            return null;
         using var doc = new HtmlParser(new HtmlParserOptions { IsKeepingSourceReferences = true }).ParseDocument(html);
         var element = doc.All.FirstOrDefault(x => x.SourceReference is { } reference && reference.Position.Index >= opening && reference.Position.Index <= opening + 1);
-        if (element == null) return null;
+        if (element == null)
+            return null;
         var depth = 0;
-        for (var parent = element.ParentElement; parent != null; parent = parent.ParentElement) depth++;
+        for (var parent = element.ParentElement; parent != null; parent = parent.ParentElement)
+            depth++;
         return new PageSection(element.LocalName, Selector(element, doc), depth, opening);
     }
 

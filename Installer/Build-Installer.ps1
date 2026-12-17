@@ -2,7 +2,7 @@ param([string]$Payload,[string]$Output)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 if(-not $Payload){$Payload=Join-Path $root 'artifacts\windows\payload'}
-if(-not $Output){$Output=Join-Path $root 'artifacts\windows\TORB-0.2.2-win-x64.msi'}
+if(-not $Output){$Output=Join-Path $root 'artifacts\windows\TORB-0.2.3-win-x64.msi'}
 $Payload=[IO.Path]::GetFullPath($Payload)
 $Output=[IO.Path]::GetFullPath($Output)
 if(-not $Payload.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or -not $Output.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Build paths must remain within TORB workspace'}

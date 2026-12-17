@@ -22,14 +22,26 @@ public sealed partial class BrowserForm
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     private void ApplyTitleBar()
     {
-        if (!IsHandleCreated) return;
+        if (!IsHandleCreated)
+            return;
         int dark = appearance.Current.Mode == "dark" ? 1 : 0;
         DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+    }
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            // Transparent RichEdit and the changing video canvas must be presented as one window hierarchy.
+            parameters.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
+            return parameters;
+        }
     }
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (appearance != null) ApplyTitleBar();
+        if (appearance != null)
+            ApplyTitleBar();
     }
     private ThemePalette Palette => ThemePalette.For(appearance.Current.Mode);
     private readonly Label stateBadge = new BackdropLabel() { Text = "READY", Width = 112, TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Right, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
@@ -76,7 +88,8 @@ public sealed partial class BrowserForm
         };
         videoPlayer.Failed += message =>
         {
-            if (!servicesDisposed && !Disposing && !IsDisposed) status.Text = message;
+            if (!servicesDisposed && !Disposing && !IsDisposed)
+                status.Text = message;
         };
         backgroundTimer.Tick += (_, _) => AdvanceBackground();
         appearanceInitialized = true;
@@ -123,7 +136,7 @@ public sealed partial class BrowserForm
             backgroundImage = fresh;
 
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { fresh?.Dispose();  status.Text = e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { fresh?.Dispose(); status.Text = e.Message; }
         InvalidateBackdrop();
     }
     private Bitmap? TryImage(int index)
@@ -172,16 +185,20 @@ public sealed partial class BrowserForm
     }
     private void InvalidateBackdrop()
     {
-        if (!appearanceInitialized || Disposing || IsDisposed) return;
+        if (!appearanceInitialized || Disposing || IsDisposed)
+            return;
         backdropVersion++;
         Invalidate();
         void Visit(Control parent)
         {
             foreach (Control control in parent.Controls)
             {
-                if (!control.Visible) continue;
-                if (control == reader) reader.InvalidateBackdropFrame();
-                else if (control is IBackdropSurface) control.Invalidate(false);
+                if (!control.Visible)
+                    continue;
+                if (control == reader)
+                    reader.InvalidateBackdropFrame();
+                else if (control is IBackdropSurface)
+                    control.Invalidate(false);
                 Visit(control);
             }
         }
@@ -190,14 +207,21 @@ public sealed partial class BrowserForm
     protected override void OnSizeChanged(EventArgs e)
     {
         base.OnSizeChanged(e);
-        if (appearanceInitialized) InvalidateBackdrop();
+        if (appearanceInitialized)
+            InvalidateBackdrop();
     }
     internal void DrawSurfaceBackdrop(Graphics graphics, Control control, double opacity)
     {
         DrawBackdrop(graphics, control.ClientRectangle, control);
         for (var parent = control.Parent; parent != null && parent != this; parent = parent.Parent)
         {
-            var inherited = parent switch { BackdropPanel panel => panel.SurfaceOpacity, BackdropTableLayoutPanel table => table.SurfaceOpacity, BackdropFlowLayoutPanel flow => flow.SurfaceOpacity, _ => 0 };
+            var inherited = parent switch
+            {
+                BackdropPanel panel => panel.SurfaceOpacity,
+                BackdropTableLayoutPanel table => table.SurfaceOpacity,
+                BackdropFlowLayoutPanel flow => flow.SurfaceOpacity,
+                _ => 0
+            };
             opacity = 1 - (1 - opacity) * (1 - inherited);
         }
         if (opacity > 0)
@@ -210,13 +234,17 @@ public sealed partial class BrowserForm
     {
         if (!appearanceInitialized || Disposing || IsDisposed || ClientSize.Width < 1 || ClientSize.Height < 1)
         {
-            using var solid = new SolidBrush(Palette.Chrome); graphics.FillRectangle(solid, bounds); return;
+            using var solid = new SolidBrush(Palette.Chrome);
+            graphics.FillRectangle(solid, bounds);
+            return;
         }
         ref Bitmap? cache = ref (menu ? ref readableBackdrop : ref vividBackdrop);
         ref int version = ref (menu ? ref readableVersion : ref vividVersion);
         if (cache == null || cache.Size != ClientSize)
         {
-            cache?.Dispose(); cache = new Bitmap(ClientSize.Width, ClientSize.Height); version = -1;
+            cache?.Dispose();
+            cache = new Bitmap(ClientSize.Width, ClientSize.Height);
+            version = -1;
         }
         if (version != backdropVersion)
         {
@@ -305,7 +333,11 @@ public sealed partial class BrowserForm
         ApplyTitleBar();
         void Visit(Control control)
         {
-            if (control is PageVideoView video) { video.ApplyTheme(p); return; }
+            if (control is PageVideoView video)
+            {
+                video.ApplyTheme(p);
+                return;
+            }
             if (control == reader)
             {
                 reader.BackColor = p.Surface;
@@ -350,9 +382,9 @@ public sealed partial class BrowserForm
     private ReadingStyle EffectiveStyle()
     {
         var p = Palette;
-        var selected = new ReadingStyle { FontFamily = style.FontFamily, FontSize = style.FontSize, LetterSpacing = style.LetterSpacing, LineHeight = style.LineHeight, TextColor = style.TextColor ?? p.Text, Background = style.Background ?? p.Surface, StrongColor = style.StrongColor ?? p.Text, LinkColor = style.LinkColor ?? p.Link };
+        var selected = new ReadingStyle { FontFamily = style.FontFamily, FontSize = style.FontSize, LetterSpacing = style.LetterSpacing, LineHeight = style.LineHeight, TextColor = style.TextColor ?? (page?.IsCssEnabled == true ? null : p.Text), Background = style.Background ?? (page?.IsCssEnabled == true ? null : p.Surface), StrongColor = style.StrongColor ?? (page?.IsCssEnabled == true ? null : p.Text), LinkColor = style.LinkColor ?? (page?.IsCssEnabled == true ? null : p.Link) };
         for (var i = 0; i < 6; i++)
-            selected.HeadingColors[i] = style.HeadingColors[i] ?? p.Text;
+            selected.HeadingColors[i] = style.HeadingColors[i] ?? (page?.IsCssEnabled == true ? null : p.Text);
         return selected;
     }
     private void DisposeAppearance()

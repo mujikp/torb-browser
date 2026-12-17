@@ -12,7 +12,8 @@ public sealed partial class BrowserForm
             var previous = appearance.Current;
             appearance.Save(change(previous));
             var current = appearance.Current;
-            if (previous.BackgroundFile != current.BackgroundFile || previous.SlideshowFolder != current.SlideshowFolder || previous.VideoFolder != current.VideoFolder || previous.VideoFile != current.VideoFile || previous.RandomOrder != current.RandomOrder) ReloadBackground();
+            if (previous.BackgroundFile != current.BackgroundFile || previous.SlideshowFolder != current.SlideshowFolder || previous.VideoFolder != current.VideoFolder || previous.VideoFile != current.VideoFile || previous.RandomOrder != current.RandomOrder)
+                ReloadBackground();
             ApplyAppearance();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { status.Text = e.Message; }
@@ -36,7 +37,8 @@ public sealed partial class BrowserForm
     private void ChooseVideoFile()
     {
         using var picker = new OpenFileDialog { Title = "背景の動画ファイルを選ぶ", Filter = "動画|*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi;*.wmv", CheckFileExists = true, Multiselect = false };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (picker.ShowDialog(this) != DialogResult.OK)
+            return;
         ChangeAppearance(value => value with { BackgroundFile = null, SlideshowFolder = null, VideoFolder = null, VideoFile = picker.FileName, ShowBackgroundVideos = true });
     }
     private void ChooseFolder(bool video)
@@ -55,10 +57,16 @@ public sealed partial class BrowserForm
                 bool readable = false;
                 foreach (var file in files)
                 {
-                    try { using var sample = DecodeBackground(file); readable = true; break; }
+                    try
+                    {
+                        using var sample = DecodeBackground(file);
+                        readable = true;
+                        break;
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
                 }
-                if (!readable) throw new InvalidDataException("読める背景画像がありません。");
+                if (!readable)
+                    throw new InvalidDataException("読める背景画像がありません。");
             }
             ChangeAppearance(x => x with { SlideshowFolder = video ? null : picker.SelectedPath, VideoFolder = video ? picker.SelectedPath : null, VideoFile = null, ShowBackgroundVideos = video || x.ShowBackgroundVideos, ShowBackgroundImages = !video || x.ShowBackgroundImages });
         }
@@ -75,10 +83,15 @@ public sealed partial class BrowserForm
             grid.SetColumnSpan(c, 2);
         }
         var heading = new BackdropTableLayoutPanel { ColumnCount = 2, AutoSize = true };
-        heading.ColumnStyles.Add(new(SizeType.Percent, 100)); heading.ColumnStyles.Add(new(SizeType.Absolute, 68));
+        heading.ColumnStyles.Add(new(SizeType.Percent, 100));
+        heading.ColumnStyles.Add(new(SizeType.Absolute, 68));
         heading.Controls.Add(new BackdropLabel { Text = "設定 · TORB 0.2.2", AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font(Font, FontStyle.Bold) }, 0, 0);
-        var close = ChromeButton("閉じる", () => SetSettingsOpen(false), 64); close.Name = "CloseSettings"; close.AccessibleName = "設定を閉じる";
-        heading.Controls.Add(close, 1, 0); tip.SetToolTip(close, "設定を閉じる"); Full(heading);
+        var close = ChromeButton("閉じる", () => SetSettingsOpen(false), 64);
+        close.Name = "CloseSettings";
+        close.AccessibleName = "設定を閉じる";
+        heading.Controls.Add(close, 1, 0);
+        tip.SetToolTip(close, "設定を閉じる");
+        Full(heading);
         var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Name = "AppearanceMode" };
         mode.Items.AddRange(["明るい", "暗い（ダークモード）", "セピア"]);
         mode.SelectedIndex = appearance.Current.Mode == "dark" ? 1 : appearance.Current.Mode == "sepia" ? 2 : 0;
@@ -114,13 +127,19 @@ public sealed partial class BrowserForm
         rulePreview = new BackdropLabel { Text = "ページを開くとサイト名と保存対象を確認できます。", AutoSize = true, MaximumSize = new Size(295, 0), Name = "CurrentSiteRulePreview" };
         Full(rulePreview);
         Full(new BackdropLabel { Text = "保存するもの：サイト名・ドメイン・要素の指定。本文やHTMLはこの設定へ保存しません。次回は同じドメインで選択範囲だけを表示します。", AutoSize = true, MaximumSize = new Size(295, 0) });
-        saveRuleButton = ChromeButton("この表示範囲をサイトに保存", SaveSelectedSection, 250); saveRuleButton.Name = "SaveCurrentSiteRule"; saveRuleButton.Enabled = false; Full(saveRuleButton);
-        savedRuleCount = new BackdropLabel { AutoSize = true, Name = "SavedRuleCount" }; Full(savedRuleCount);
+        saveRuleButton = ChromeButton("この表示範囲をサイトに保存", SaveSelectedSection, 250);
+        saveRuleButton.Name = "SaveCurrentSiteRule";
+        saveRuleButton.Enabled = false;
+        Full(saveRuleButton);
+        savedRuleCount = new BackdropLabel { AutoSize = true, Name = "SavedRuleCount" };
+        Full(savedRuleCount);
         ruleList = new ListBox { Height = 100, IntegralHeight = false, Name = "SavedSiteRules" };
         Full(ruleList);
         ReloadRuleList();
         removeRuleButton = ChromeButton("選択した保存指定を解除", () => { if (ruleList.SelectedItem is RuleDisplay selected) try { siteRules.Remove(selected.Rule.Domain); ReloadRuleList(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { status.Text = e.Message; } }, 250);
-        removeRuleButton.Name = "RemoveSavedSiteRule"; removeRuleButton.Enabled = false; Full(removeRuleButton);
+        removeRuleButton.Name = "RemoveSavedSiteRule";
+        removeRuleButton.Enabled = false;
+        Full(removeRuleButton);
         ruleList.SelectedIndexChanged += (_, _) => removeRuleButton.Enabled = ruleList.SelectedItem is RuleDisplay;
 
         row = settingsRow;
@@ -219,7 +238,7 @@ public sealed partial class BrowserForm
         allReset.Margin = new Padding(0, 24, 0, 0);
         grid.Controls.Add(allReset, 0, row++);
         grid.SetColumnSpan(allReset, 2);
-        var clear = ChromeButton("閲覧内容を消去", () => { StopNavigation(); RetirePageMedia(); history.Clear(); historyIndex = -1; address.Clear(); page = null; rendered = null; reader.SetLinks([]); reader.Clear();  UpdateTagOutline(); SetFeedback("消去完了", Color.DimGray); Text = "TORB"; status.Text = "閲覧内容を消去しました。"; }, 255);
+        var clear = ChromeButton("閲覧内容を消去", () => { StopNavigation(); RetirePageMedia(); history.Clear(); historyIndex = -1; address.Clear(); page = null; capturedPage = null; RestoreExecutionFlags(); rendered = null; reader.SetLinks([]); reader.Clear(); UpdateTagOutline(); SetFeedback("消去完了", Color.DimGray); Text = "TORB"; status.Text = "閲覧内容を消去しました。"; }, 255);
         clear.Dock = DockStyle.Fill;
         clear.Margin = new Padding(0, 10, 0, 0);
         grid.Controls.Add(clear, 0, row++);

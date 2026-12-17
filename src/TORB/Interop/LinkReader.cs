@@ -262,6 +262,8 @@ internal sealed partial class LinkReader : RichTextBox
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) => HandleLinkKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
     protected override void WndProc(ref Message m)
     {
+        if (TryHandleBufferedScroll(ref m))
+            return;
         if (transparentBackdrop && BackgroundPainter != null)
         {
             if (m.Msg == 0x14)

@@ -25,7 +25,7 @@ internal static class InstallerUiTests
     internal static void Run()
     {
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
-        string package = Path.GetFullPath(Path.Combine(root, "artifacts/windows/TORB-0.2.2-win-x64.msi"));
+        string package = Path.GetFullPath(Path.Combine(root, "artifacts/windows/TORB-0.2.3-win-x64.msi"));
         var isolated = Environment.GetEnvironmentVariable("TORB_VERIFICATION_PACKAGE");
         if (!string.IsNullOrEmpty(isolated))
             package = Path.GetFullPath(isolated);
@@ -74,7 +74,7 @@ internal static class InstallerUiTests
                 }, "successful MSI automatically starts the installed TORB main window", 25000);
                 using (launched!)
                 {
-                    Check(FileVersionInfo.GetVersionInfo(installedExe).ProductVersion!.StartsWith("0.2.2"), "automatically started executable is the new installed version");
+                    Check(FileVersionInfo.GetVersionInfo(installedExe).ProductVersion!.StartsWith("0.2.3"), "automatically started executable is the new installed version");
                     launched!.CloseMainWindow();
                     Check(launched.WaitForExit(10000), "verification launch exits normally without opening a site");
                 }

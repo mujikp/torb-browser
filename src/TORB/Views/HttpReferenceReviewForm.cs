@@ -2,9 +2,18 @@ namespace TORB;
 
 internal sealed class HttpReferenceReviewForm : Form
 {
-    internal TextBox ReferenceList { get; }
-    internal Button ApproveButton { get; }
-    internal Button DeclineButton { get; }
+    internal TextBox ReferenceList
+    {
+        get;
+    }
+    internal Button ApproveButton
+    {
+        get;
+    }
+    internal Button DeclineButton
+    {
+        get;
+    }
 
     internal HttpReferenceReviewForm(HttpReferenceReviewRequiredException review, ThemePalette palette)
     {

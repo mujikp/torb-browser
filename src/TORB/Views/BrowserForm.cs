@@ -199,6 +199,7 @@ public sealed partial class BrowserForm : Form
         if (pending != null)
         {
             status.Text = "読み込みを中止しました。";
+            RestoreExecutionFlags();
             SetFeedback("中止しました · 表示中のページは保持しています", Color.FromArgb(140, 85, 20));
         }
     }
@@ -259,6 +260,14 @@ public sealed partial class BrowserForm : Form
             request.Token.ThrowIfCancellationRequested();
             if (IsDisposed || loading != request)
                 return;
+            var original = result;
+            var options = new PageExecutionOptions(isPageCssEnabled, isPageScriptEnabled);
+            var prepared = await PrepareExecutionPageAsync(result, options, request.Token, () => loading == request);
+            request.Token.ThrowIfCancellationRequested();
+            if (IsDisposed || loading != request || prepared == null)
+                return;
+            result = prepared;
+            capturedPage = original;
             RetirePageMedia();
             page = PageSections.ApplySaved(result, siteRules);
             address.Text = result.Url;
@@ -283,7 +292,7 @@ public sealed partial class BrowserForm : Form
             SetFeedback($"読み込み完了 · {timer.Elapsed.TotalSeconds:F1}秒", Color.FromArgb(35, 110, 70));
             status.Text = $"{(useTor ? "Tor接続" : "通常接続")} · HTTPS · {timer.Elapsed.TotalSeconds:F1}秒 · {result.Spans.Sum(x => x.Text.Length):N0}文字{blocked}";
             if (BrowserInput.GoogleRequiresJavaScript(result))
-                status.Text = "GoogleがJavaScriptを要求しています。JS無効のため検索結果を表示できません。";
+                status.Text = isPageScriptEnabled ? "このページは外部スクリプトなど、制限付きJSの対象外の機能を要求しています。" : "GoogleがJavaScriptを要求しています。JS無効のため検索結果を表示できません。";
             _ = RefreshCurrentPageMediaAsync();
         }
         catch (OperationCanceledException) { if (loading == request && !IsDisposed) { status.Text = request.IsCancellationRequested ? "読み込みを中止しました。" : "読み込みが時間切れになりました。"; SetFeedback(request.IsCancellationRequested ? "中止しました" : "読み込み失敗 · 時間切れ", Color.FromArgb(140, 85, 20)); } }

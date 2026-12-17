@@ -4,8 +4,14 @@ public sealed class HttpReferenceReviewRequiredException : Exception
 {
     private readonly string html;
     private readonly string? selector;
-    public string PageUrl { get; }
-    public IReadOnlyList<string> References { get; }
+    public string PageUrl
+    {
+        get;
+    }
+    public IReadOnlyList<string> References
+    {
+        get;
+    }
 
     internal HttpReferenceReviewRequiredException(string html, string url, string? selector, IEnumerable<string> references)
         : base("HTTP参照を検出しました。表示前に確認が必要です。")

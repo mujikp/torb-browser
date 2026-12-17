@@ -7,7 +7,10 @@ internal static class YahooReviewTests
         using var client = new TorWebClient((int?)null);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         TextPage page;
-        try { page = await client.GetAsync(new Uri("https://www.yahoo.co.jp/"), timeout.Token); }
+        try
+        {
+            page = await client.GetAsync(new Uri("https://www.yahoo.co.jp/"), timeout.Token);
+        }
         catch (HttpReferenceReviewRequiredException review)
         {
             if (review.References.Count == 0 || review.References.Any(url => !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
@@ -22,7 +25,8 @@ internal static class YahooReviewTests
                 var locations = html.All.SelectMany(element => element.Attributes.Where(attribute => attribute.Value.Contains(reference, StringComparison.Ordinal)).Select(attribute => element.LocalName + "[" + attribute.Name + "]")).Distinct();
                 Console.WriteLine("HTTP origin: " + reference + " -> " + string.Join(", ", locations));
             }
-            if (!page.HttpReferencesApproved) throw new Exception("Approval not retained for captured page");
+            if (!page.HttpReferencesApproved)
+                throw new Exception("Approval not retained for captured page");
             Console.WriteLine("PASS explicit approval displays the same captured Yahoo page without another request");
         }
         if (!page.Title.Contains("Yahoo", StringComparison.OrdinalIgnoreCase) || page.Spans.Count == 0)

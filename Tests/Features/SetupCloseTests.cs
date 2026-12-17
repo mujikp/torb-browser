@@ -38,7 +38,7 @@ internal static class SetupCloseTests
         InstallerMessage callback = (_, kind, message) => { if ((kind & 0xff000000) == 0x03000000) { prompts++; lastFlags = kind; return response; } return 0; };
         try
         {
-            string installer = Path.Combine(root, "artifacts/windows/TORB-0.2.2-win-x64.msi");
+            string installer = Path.Combine(root, "artifacts/windows/TORB-0.2.3-win-x64.msi");
             if (!File.Exists(installer))
                 installer = Path.Combine(root, "artifacts/windows/TORB-0.2.1-win-x64.msi");
             Check(MsiOpenPackageEx(installer, 1, out package) == 0, "test opens an isolated MSI session without changing installation state");
