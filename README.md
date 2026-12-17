@@ -6,9 +6,17 @@
 
 ## Windowsへのインストール
 
-1. 配布された `TORB-0.2.1-win-x64.msi` を開きます。必要なら「デスクトップにショートカットを作成する」にチェックを入れます。
-2. インストール後、スタートメニューの「TORB」から起動します。
-3. 上部のURL欄にHTTPSのURLか検索語を入力し、Enterを押します。
+**入手先：[Windows用インストーラー（TORB-0.2.1-win-x64.msi）をダウンロード](https://github.com/mujikp/torb-browser/releases/download/v0.2.1/TORB-0.2.1-win-x64.msi)**
+
+直接ダウンロードURL：
+<https://github.com/mujikp/torb-browser/releases/download/v0.2.1/TORB-0.2.1-win-x64.msi>
+
+[ZIP版をダウンロード](https://github.com/mujikp/torb-browser/releases/download/v0.2.1/TORB-0.2.1-win-x64.zip) ／ [配布ファイル一覧（Releases → Assets）](https://github.com/mujikp/torb-browser/releases/tag/v0.2.1)
+
+1. 上の「Windows用インストーラー」をクリックしてMSIを保存します。保存先はブラウザのダウンロード設定で決まります。通常はエクスプローラーの「ダウンロード」から開けます。
+2. 保存した `TORB-0.2.1-win-x64.msi` を開きます。セットアップ画面で、必要なら「デスクトップにショートカットを作成する」にチェックを入れます。
+3. インストール後、スタートメニューの「TORB」から起動します。
+4. 上部のURL欄にHTTPSのURLか検索語を入力し、Enterを押します。
 
 .NETランタイムは配布物に含まれ、別途導入は不要です。現在のユーザーのローカルアプリ領域にインストールします。自動起動は登録しません。インストール・アンインストールの検証結果はリリースのmanifestに記録します。未署名の配布物ではWindowsの警告が出る場合があります。入手元と配布されたSHA-256を確認してください。
 
