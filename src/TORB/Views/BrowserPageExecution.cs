@@ -29,6 +29,8 @@ public sealed partial class BrowserForm
     }
     private async Task<TextPage?> PrepareExecutionPageAsync(TextPage source, PageExecutionOptions options, CancellationToken token, Func<bool> isCurrent)
     {
+        if (source.SourceHtml == null || !options.IsCssEnabled && !options.IsScriptEnabled && !source.IsCssEnabled && !source.IsScriptEnabled)
+            return source;
         try
         {
             return await Task.Run(() => PageExecution.PrepareAsync(source, options, token), token);
