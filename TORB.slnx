@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TORB/TORB.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/TORB.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Version>0.2.1</Version>
+    <ApplicationIcon>../../Assets/Brand/TORB-white.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TORB.Tests" />
+    <PackageReference Include="AngleSharp" Version="1.10.0" />
+    <PackageReference Include="AngleSharp.Css" Version="1.5.0" />
+    <Compile Include="../../../IconTools/AtomicTextFile.cs" Link="Shared/AtomicTextFile.cs" Condition="Exists('../../../IconTools/AtomicTextFile.cs')" />
+    <Compile Include="../../Shared/AtomicTextFile.cs" Link="Shared/AtomicTextFile.cs" Condition="!Exists('../../../IconTools/AtomicTextFile.cs')" />
+    <EmbeddedResource Include="../../Assets/Brand/TORB-logo-white.png" LogicalName="TORB.Brand.Logo.png" />
+    <EmbeddedResource Include="../../Assets/Brand/TORB-white.ico" LogicalName="TORB.Brand.App.ico" />
+    <Content Include="../../docs/**/*" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../ThirdParty/**/*" Link="ThirdParty/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../README.md;../../LICENSE;../../THIRD-PARTY-NOTICES.md" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../Runtime/**/*" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

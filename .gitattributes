@@ -1,0 +1,8 @@
+* text=auto eol=lf
+/Runtime/** -text -whitespace linguist-vendored
+/ThirdParty/** -text -whitespace linguist-vendored
+/Shared/** -text
+/Assets/** -text -whitespace
+*.png binary
+*.ico binary
+*.mp4 binary

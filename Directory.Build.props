@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- SDK 10.0.302 Source Link validates GitHub revisions as SHA-1 only. -->
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+</Project>
