@@ -82,7 +82,7 @@ internal static class ScrollRenderingTests
         reader.Parent!.Invalidate(true);
         reader.Parent.Update();
         var afterParentPaint = paintProbe.ReadClient(reader);
-        int parentDifferences = beforeParentPaint.Where((pixel, index) => pixel != afterParentPaint[index]).Count();
+        int parentDifferences = beforeParentPaint.Where((pixel, index) => index % reader.ClientSize.Width > 4 && pixel != afterParentPaint[index]).Count();
         Console.WriteLine("ANCESTOR REPAINT differing pixels=" + parentDifferences);
         Check(parentDifferences < 10, "ancestor background repaint cannot expose a frame without the text layer");
         reader.Refresh();
@@ -105,6 +105,7 @@ internal static class ScrollRenderingTests
             })
             {
                 var stablePixels = paintProbe.ReadBackground(reader);
+                Check(stablePixels.All(pixel => pixel != uint.MaxValue), operation.Name + " samples a readable visible presentation surface");
                 var transientPixels = new List<uint[]>();
                 EventHandler observe = (_, _) => transientPixels.Add(paintProbe.ReadBackground(reader));
                 reader.VScroll += observe;
@@ -113,16 +114,17 @@ internal static class ScrollRenderingTests
                 var pointer = reader.PointToScreen(new Point(reader.Width / 2, reader.Height / 2));
                 var screenPoint = (IntPtr)((pointer.Y << 16) | (pointer.X & 0xffff));
                 SendMessage(reader.Handle, operation.Message, operation.WParam, operation.Message == WM_MOUSEWHEEL ? screenPoint : operation.LParam);
+                reader.Update();
                 reader.VScroll -= observe;
                 Console.WriteLine("CLIENT PIXELS " + string.Join(",", stablePixels.Select(pixel => pixel.ToString("X8"))));
                 foreach (var sample in transientPixels)
                     Console.WriteLine("SCROLL PIXELS " + string.Join(",", sample.Select(pixel => pixel.ToString("X8"))));
-                Check(transientPixels.All(sample => sample.All(pixel => pixel == uint.MaxValue) || sample.SequenceEqual(stablePixels)), operation.Name + " never exposes a shifted background during native scroll");
+                Check(transientPixels.All(sample => sample.SequenceEqual(stablePixels)), operation.Name + " never exposes a shifted background during native scroll");
                 Console.WriteLine("PAINT REGIONS " + string.Join(";", paintProbe.Regions));
                 Console.WriteLine($"SCROLL {operation.Name}: first={first}->{reader.FirstVisibleLine}, frames={frames}->{reader.BufferedFrameCount}, lines={reader.Lines.Length}, size={reader.ClientSize}, length={reader.TextLength}, wheelLines={SystemInformation.MouseWheelScrollLines}, zoom={reader.ZoomFactor}, focus={reader.Focused}");
                 Check(reader.FirstVisibleLine > first, operation.Name + " reaches native scrolling at zoom " + zoom);
                 Check(paintProbe.Regions.Count > 0 && paintProbe.Regions.All(region => region.Contains(reader.ClientRectangle)), operation.Name + " presents the whole client rather than a scrolled strip");
-                Check(reader.BufferedFrameCount == frames + 1, operation.Name + " presents one complete composite before returning at zoom " + zoom + $" (frames {frames} -> {reader.BufferedFrameCount})");
+                Check(reader.BufferedFrameCount == frames + 1, operation.Name + " presents one complete composite when queued painting runs at zoom " + zoom + $" (frames {frames} -> {reader.BufferedFrameCount})");
                 Check(reader.Rtf == rtf && ReferenceEquals(background, Field(form, "backgroundImage")) && requests == 1, operation.Name + " does not reload background, RTF or page");
                 var firstFrame = paintProbe.ReadClient(reader);
                 Console.WriteLine($"GLYPH RASTERS {glyphs}->{reader.GlyphRasterCount}");

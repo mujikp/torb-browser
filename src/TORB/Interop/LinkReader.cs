@@ -18,10 +18,10 @@ internal sealed partial class LinkReader : RichTextBox
     }
     internal void StopBackdrop()
     {
+        canvas?.Dispose();
+        canvas = null;
         BackgroundPainter = null;
         DisposeGlyphBuffers();
-        if (IsHandleCreated && transparentBackdrop)
-            SetWindowStyle(Handle, -20, GetWindowStyle(Handle, -20) & ~0x20);
         transparentBackdrop = false;
     }
     internal Action<Graphics>? BackgroundPainter;
@@ -33,11 +33,9 @@ internal sealed partial class LinkReader : RichTextBox
         {
             if (transparentBackdrop == value)
                 return;
-            if (!value && IsHandleCreated)
-                SetWindowStyle(Handle, -20, GetWindowStyle(Handle, -20) & ~0x20);
             transparentBackdrop = value;
-            if (IsHandleCreated && !Disposing)
-                RecreateHandle();
+            UpdateCanvas();
+            InvalidateGlyphs();
         }
     }
     protected override CreateParams CreateParams
@@ -45,9 +43,7 @@ internal sealed partial class LinkReader : RichTextBox
         get
         {
             var cp = base.CreateParams;
-            cp.Style |= 0x02000000;
-            if (transparentBackdrop)
-                cp.ExStyle |= 0x20;
+            cp.Style |= 0x06000000; // Clip children and opaque sibling presentation surfaces.
 
             return cp;
         }
@@ -273,6 +269,20 @@ internal sealed partial class LinkReader : RichTextBox
             }
             if (m.Msg == 0x0f)
             {
+                if (isScrolling)
+                {
+                    ValidateRect(Handle, IntPtr.Zero);
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+                if (canvas is { Visible: true })
+                {
+                    ValidateRect(Handle, IntPtr.Zero);
+                    canvas.Invalidate(false);
+                    canvas.Update();
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
                 PaintBufferedWindow();
                 return;
             }

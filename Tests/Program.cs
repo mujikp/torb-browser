@@ -23,6 +23,16 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Contains("--scroll-pipeline-child"))
+        {
+            RunVerification(ScrollPipelineTests.Run);
+            return;
+        }
+        if (args.Contains("--scroll-pipeline"))
+        {
+            FeatureTests.Run(childMode: "--scroll-pipeline-child");
+            return;
+        }
         if (args.Contains("--page-execution-ui-child"))
         {
             RunVerification(PageExecutionUiTests.Run);

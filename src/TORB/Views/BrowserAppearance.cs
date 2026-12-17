@@ -27,16 +27,6 @@ public sealed partial class BrowserForm
         int dark = appearance.Current.Mode == "dark" ? 1 : 0;
         DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
     }
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var parameters = base.CreateParams;
-            // Transparent RichEdit and the changing video canvas must be presented as one window hierarchy.
-            parameters.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
-            return parameters;
-        }
-    }
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);

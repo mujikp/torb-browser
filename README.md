@@ -6,15 +6,15 @@
 
 ## Windowsへのインストール
 
-**入手先：[Windows用インストーラー（TORB-0.2.3-win-x64.msi）をダウンロード](https://github.com/mujikp/torb-browser/releases/download/v0.2.3/TORB-0.2.3-win-x64.msi)**
+**入手先：[Windows用インストーラー（TORB-0.2.4-win-x64.msi）をダウンロード](https://github.com/mujikp/torb-browser/releases/download/v0.2.4/TORB-0.2.4-win-x64.msi)**
 
 直接ダウンロードURL：
-<https://github.com/mujikp/torb-browser/releases/download/v0.2.3/TORB-0.2.3-win-x64.msi>
+<https://github.com/mujikp/torb-browser/releases/download/v0.2.4/TORB-0.2.4-win-x64.msi>
 
-[ZIP版をダウンロード](https://github.com/mujikp/torb-browser/releases/download/v0.2.3/TORB-0.2.3-win-x64.zip) ／ [配布ファイル一覧（Releases → Assets）](https://github.com/mujikp/torb-browser/releases/tag/v0.2.3)
+[ZIP版をダウンロード](https://github.com/mujikp/torb-browser/releases/download/v0.2.4/TORB-0.2.4-win-x64.zip) ／ [配布ファイル一覧（Releases → Assets）](https://github.com/mujikp/torb-browser/releases/tag/v0.2.4)
 
 1. 上の「Windows用インストーラー」をクリックしてMSIを保存します。保存先はブラウザのダウンロード設定で決まります。通常はエクスプローラーの「ダウンロード」から開けます。
-2. 保存した `TORB-0.2.3-win-x64.msi` を開きます。セットアップ画面で、必要なら「デスクトップにショートカットを作成する」にチェックを入れます。
+2. 保存した `TORB-0.2.4-win-x64.msi` を開きます。セットアップ画面で、必要なら「デスクトップにショートカットを作成する」にチェックを入れます。
 3. インストール後、スタートメニューの「TORB」から起動します。
 4. 上部のURL欄にHTTPSのURLか検索語を入力し、Enterを押します。
 
@@ -33,7 +33,7 @@ ZIP版を使う場合は一式を同じフォルダへ展開して `TORB.exe` �
 3. ダウンロードした新しいMSIを実行します。TORBが起動中なら終了の許可を求めます。「はい」で正常終了して更新し、「いいえ」で中止します。旧版を先に手動アンインストールする必要はありません。デスクトップのショートカットが必要なら、セットアップ画面の作成欄を選択します。
 4. 更新完了後にTORBが起動します。終了している場合はスタートメニューの「TORB」から起動できます。お気に入り、保存済みのサイト別表示範囲、外観設定は引き継がれます。
 
-0.2.0から0.2.3への実更新では、旧版が新しい版に置き換わり、503ファイルが配布物と一致することを確認しました。新しい版の上から古いMSIを実行した場合も拒否され、新しいファイルは保持されます。
+0.2.0から0.2.4への実更新では、旧版が新しい版に置き換わり、503ファイルが配布物と一致することを確認しました。新しい版の上から古いMSIを実行した場合も拒否され、新しいファイルは保持されます。
 
 ZIP版は、TORBを終了してから新しいZIPを別のフォルダへ一式展開し、そのフォルダの `TORB.exe` を起動します。EXEだけのコピーでは更新できません。
 
@@ -143,3 +143,7 @@ CSS/JS ONの間は、ページ画像・ポスターの自動追加取得も止�
 TORB本体はMIT Licenseです。改変・再配布・商用利用が可能で、著作権表示とライセンス文を保持してください。第三者ソフトはそれぞれのライセンスに従います。`THIRD-PARTY-NOTICES.md` と `Runtime/docs` を参照してください。Tor Projectの公式ブラウザではありません。
 
 本ソフトウェアは現状のまま提供します。動作、表示の正確性、可用性、完全な匿名性、安全性、特定目的への適合性を保証しません。法令上認められる範囲で、利用による損害について作者は責任を負いません。詳しくは `LICENSE` を参照してください。閲覧先の規約や、使用する背景画像・動画の権利を守って利用してください。
+
+## 動画背景とスクロール描画
+
+0.2.4ではスクロール中の文字レイヤーを維持し、新しく露出した部分だけを再描画します。動画更新だけで本文の再生成は行いません。Windows標準の文字配置・リンク判定は維持します。[描画方式と参考資料](docs/Rendering.md)を参照してください。

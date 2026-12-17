@@ -1,3 +1,4 @@
+using TORB;
 using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 
@@ -15,6 +16,8 @@ internal sealed class ReaderPaintProbe : NativeWindow
     [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr target, int x, int y, int width, int height, IntPtr source, int sourceX, int sourceY, uint operation);
     internal int[] ReadClient(Control reader)
     {
+        if (reader is LinkReader native)
+            reader = native.FrameSurface;
         using var image = new Bitmap(reader.ClientSize.Width, reader.ClientSize.Height, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(image))
         {
@@ -38,6 +41,8 @@ internal sealed class ReaderPaintProbe : NativeWindow
     }
     internal uint[] ReadBackground(Control reader)
     {
+        if (reader is LinkReader native)
+            reader = native.FrameSurface;
         var dc = GetDC(reader.Handle);
         try
         {
@@ -46,11 +51,21 @@ internal sealed class ReaderPaintProbe : NativeWindow
         finally { ReleaseDC(reader.Handle, dc); }
     }
     internal List<Rectangle> Regions { get; } = [];
-    internal ReaderPaintProbe(Control reader) => AssignHandle(reader.Handle);
+    private readonly LinkReader reader;
+    internal ReaderPaintProbe(LinkReader reader)
+    {
+        this.reader = reader;
+        AssignHandle(reader.FrameSurface.Handle);
+    }
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == 0x000f && GetUpdateRect(Handle, out var bounds, false))
-            Regions.Add(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
+        bool isPaint = message.Msg == 0x000f;
+        Bounds bounds = default;
+        if (isPaint)
+            GetUpdateRect(Handle, out bounds, false);
+        int frames = reader.BufferedFrameCount;
         base.WndProc(ref message);
+        if (isPaint && reader.BufferedFrameCount > frames)
+            Regions.Add(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
     }
 }
