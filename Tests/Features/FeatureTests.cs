@@ -100,10 +100,13 @@ internal static class FeatureTests
             using var form=new BrowserForm((uri,ct,vp)=>{requests++;return Task.FromResult(full);},bookmark){ClientSize=new Size(1164,812)};
             form.Show();Messages();Pump(form.NavigateForTest(full.Url));
             Check(Controls(form).OfType<Button>().Any(x=>x.Text=="設定"),"normal toolbar has a settings entrance");
+            Controls(form).OfType<Button>().Single(x=>x.Name=="DisplaySettings").PerformClick(); Messages();
+            Check(Controls(form).OfType<Label>().Any(x=>x.Text=="設定 · TORB 0.2.1" && x.Visible),"settings button opens the visible versioned settings panel");
+            Check(new[]{"背景画像を選ぶ","画像フォルダを選ぶ","動画フォルダを選ぶ"}.All(text=>Controls(form).OfType<Button>().Any(button=>button.Text==text && button.Visible)),"all fixed-image, slideshow and video selectors are visible in the settings panel");
             Check(Controls(form).OfType<Label>().Any(x=>x.Text=="DONE"),"input-like progress field replaced by English DONE status");
             Check(!Controls(form).OfType<ProgressBar>().Any(x=>x.Visible),"no visible progress box resembles an input field");
             Call(form,"SelectSection",article.Selector);Check(requests==1 && form.Reader.Text.Contains("読みたい本文") && !form.Reader.Text.Contains("RANKING"),"tag selection updates actual reader without another request");
-            var ownRules=(SiteRuleStore)Field(form,"siteRules")!;Check(ownRules.Items.Count==0,"clicking a tag never automatically saves its domain");Call(form,"SaveSelectedSection");Check(ownRules.Items.Count==1,"settings save action persists selected domain and element");
+            var ownRules=(SiteRuleStore)Field(form,"siteRules")!;Check(ownRules.Items.Count==0,"clicking a tag never automatically saves its domain");Controls(form).OfType<Button>().Single(button=>button.Text=="このサイトの指定を保存").PerformClick();Check(ownRules.Items.Count==1,"settings save action persists selected domain and element");
             var appearance=(AppearanceStore)Field(form,"appearance")!;appearance.Save(appearance.Current with{Mode="dark",SlideshowFolder=imageFolder,HoldSeconds=1,FadeSeconds=.2});Call(form,"ReloadBackground");Call(form,"ApplyAppearance");Messages();
             Check(form.Reader.TransparentBackdrop,"wallpaper enables transparent native reader backdrop");
             Check(form.Reader.ForeColor.GetBrightness()>.7 && form.Reader.BackColor.GetBrightness()<.3,"dark theme reaches actual reader foreground and background");
@@ -115,6 +118,7 @@ internal static class FeatureTests
             var rendered=(RtfPage)Field(form,"rendered")!;var link=rendered.Links.Single();var rect=form.Reader.SegmentBounds(link,form.Reader.GetLineFromCharIndex(link.Start));var point=new Point(rect.Left+Math.Max(1,rect.Width/2),rect.Top+rect.Height/2);
             Check(form.Reader.HitTestLink(point)?.Url==link.Url,"native hit testing remains aligned over an animated transparent backdrop");
             var menu=new ContextMenuStrip();menu.Items.Add("背景メニュー");Call(form,"ThemeMenu",menu);Check(menu.Renderer.GetType().Name=="ThemeMenuRenderer","popup menu uses wallpaper-aware translucent renderer");menu.Dispose();
+            Directory.CreateDirectory(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../Verification")));
             using(var screenshot=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(screenshot,new Rectangle(Point.Empty,screenshot.Size));screenshot.Save(Path.Combine(AppContext.BaseDirectory,"../../../../Verification/theme-dark-slideshow.png"));}
             var persisted=new AppearanceStore(Path.Combine(dir,"appearance"));Check(persisted.Current.Mode=="dark" && persisted.Current.SlideshowFolder==imageFolder,"appearance and explicit folder selection survive restart");
             form.Close();
