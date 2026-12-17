@@ -81,6 +81,26 @@ internal static class InstallerUiTests
                 CancelInstaller(installer);
                 installer.Dispose();
             }
+            foreach (var process in Process.GetProcessesByName("TORB"))
+            {
+                using (process)
+                {
+                    if (!SamePath(process, Path.GetFullPath(Path.Combine(install, "TORB.exe"))))
+                        continue;
+                    var started = Stopwatch.StartNew();
+                    while (!process.HasExited && process.MainWindowHandle == IntPtr.Zero && started.ElapsedMilliseconds < 5000)
+                    {
+                        Thread.Sleep(25);
+                        process.Refresh();
+                    }
+                    if (!process.HasExited)
+                    {
+                        process.CloseMainWindow();
+                        if (!process.WaitForExit(10000))
+                            throw new Exception("Owned verification browser remains running");
+                    }
+                }
+            }
             if (!fixture.HasExited)
             {
                 fixture.CloseMainWindow();

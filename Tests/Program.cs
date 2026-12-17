@@ -17,6 +17,9 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Contains("--native-mixed-child")) { RunVerification(() => NativeInteraction.RunChild(false, true)); return; }
+        if (args.Contains("--native-pixels-child")) { RunVerification(() => NativeInteraction.RunChild(true)); return; }
+        if (args.Contains("--native-mouse-child")) { RunVerification(() => NativeInteraction.RunChild()); return; }
         if (args.Contains("--installer-ui-child")) { RunVerification(InstallerUiTests.Run); return; }
         if (args.Contains("--installer-ui")) { FeatureTests.Run(childMode: "--installer-ui-child"); return; }
         if (args.Contains("--setup-close-child")) { RunVerification(SetupCloseTests.Run); return; }

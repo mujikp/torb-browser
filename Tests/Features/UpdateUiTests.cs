@@ -153,7 +153,11 @@ internal static class UpdateUiTests
         Button(form, "TogglePageImages").PerformClick();
         Wait(() => ((RtfPage)Field(form, "rendered")!).Media!.Any(region => region.Kind == PageMediaKind.Image));
         Check(reader.Parent!.Controls.OfType<PageVideoView>().Single() == video && (string?)Field(video, "localFile") == temporaryVideo, "enabling page images retains the active video instance and file");
-        appearance.Save(appearance.Current with { Mode = "dark" }); Call(form, "ApplyAppearance");
+        appearance.Save(appearance.Current with
+        {
+            Mode = "dark"
+        });
+        Call(form, "ApplyAppearance");
         Check(video.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().All(button => button.ForeColor == ThemePalette.For("dark").Text), "dark mode reaches inline media controls without restarting playback");
         var rendered = (RtfPage)Field(form, "rendered")!;
         Button(form, "DisplaySettings").PerformClick();
@@ -203,7 +207,14 @@ internal static class UpdateUiTests
             form.DrawToBitmap(screenshot, new Rectangle(Point.Empty, screenshot.Size));
             screenshot.Save(Path.Combine(output, "update-0.2.2-ui.png"));
         }
+        Button(form, "TogglePageVideos").PerformClick();
+        var closingVideo = reader.Parent!.Controls.OfType<PageVideoView>().Single();
+        closingVideo.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().First().PerformClick();
+        Wait(() => Field(closingVideo, "localFile") != null);
+        string closingFile = (string)Field(closingVideo, "localFile")!;
         form.Close();
+        Wait(() => form.IsDisposed);
+        Check(!File.Exists(closingFile) && !Directory.Exists(Path.GetDirectoryName(closingFile)!), "normal browser close with an active page video removes its owned file and directory");
     }
     private static bool Near(Color actual, Color expected) => Math.Abs(actual.R - expected.R) <= 2 && Math.Abs(actual.G - expected.G) <= 2 && Math.Abs(actual.B - expected.B) <= 2;
 }
