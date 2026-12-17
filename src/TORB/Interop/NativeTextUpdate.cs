@@ -22,7 +22,7 @@ internal sealed class NativeTextUpdate : IDisposable
         try
         {
             Guid identifier = TEXT_DOCUMENT_ID;
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(ole, ref identifier, out document));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(ole, in identifier, out document));
             // TOM freezes native screen updates without hiding the HWND or changing its clipping region.
             Marshal.ThrowExceptionForHR(CallUpdate(FREEZE_SLOT));
         }
