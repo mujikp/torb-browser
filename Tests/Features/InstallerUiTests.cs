@@ -1,0 +1,187 @@
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+internal static class InstallerUiTests
+{
+    private delegate bool EnumCallback(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumCallback callback, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, EnumCallback callback, IntPtr state);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int maximum);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    private static int passed;
+    private static void Check(bool valid, string label)
+    {
+        if (!valid)
+            throw new Exception(label);
+        passed++;
+        Console.WriteLine("PASS " + label);
+    }
+    internal static void Run()
+    {
+        GuardNoInstalledProduct();
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
+        string package = Path.GetFullPath(Path.Combine(root, "artifacts/windows/TORB-0.2.2-win-x64.msi"));
+        string install = Path.GetFullPath(Path.Combine(root, "Verification/msi-ui-install-0.2.2"));
+        string fixtureFile = Path.GetFullPath(Path.Combine(root, "Verification/setup-close-fixtures/torb/TORB.exe"));
+        string marker = Path.GetFullPath(Path.Combine(root, "Verification/installer-ui-normal-close.txt"));
+        File.Delete(marker);
+        if (Directory.Exists(install))
+            throw new Exception("UI install destination already exists; inspect before retrying");
+        using var fixture = Start(fixtureFile, marker);
+        var installers = new List<Process>();
+        try
+        {
+            Wait(() => fixture.MainWindowHandle != IntPtr.Zero, "synthetic running TORB window is ready");
+            var cancel = Start("msiexec.exe", "/i", package, "INSTALLFOLDER=" + install, "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-decline.log"));
+            installers.Add(cancel);
+            {
+                ChooseOptions(cancel.Id, false);
+                var no = WaitWindow(cancel.Id, window => GetDlgItem(window, 7) != IntPtr.Zero);
+                PostMessage(GetDlgItem(no, 7), 0x00f5, IntPtr.Zero, IntPtr.Zero);
+                Wait(() => cancel.HasExited, "declined installer exits");
+                Check(cancel.ExitCode == 1602 && !fixture.HasExited && !File.Exists(Path.Combine(install, "TORB.exe")), "real MSI decline keeps TORB running and writes no application files");
+            }
+            var accept = Start("msiexec.exe", "/i", package, "INSTALLFOLDER=" + install, "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-accept.log"));
+            installers.Add(accept);
+            {
+                ChooseOptions(accept.Id, true);
+                var yes = WaitWindow(accept.Id, window => GetDlgItem(window, 6) != IntPtr.Zero && GetDlgItem(window, 7) != IntPtr.Zero);
+                PostMessage(GetDlgItem(yes, 6), 0x00f5, IntPtr.Zero, IntPtr.Zero);
+                Wait(() => fixture.HasExited, "approved MSI normally closes its running TORB before update");
+                Check(File.ReadAllText(marker) == "closed normally", "real MSI uses normal close without terminating process");
+                var finish = WaitWindow(accept.Id, window => FindButton(window, "完了") != IntPtr.Zero);
+                PostMessage(FindButton(finish, "完了"), 0x00f5, IntPtr.Zero, IntPtr.Zero);
+                Wait(() => accept.HasExited, "completed MSI exits");
+                Check(accept.ExitCode == 0, "real interactive MSI install succeeds");
+                string installedExe = Path.GetFullPath(Path.Combine(install, "TORB.exe"));
+                Process? launched = null;
+                Wait(() =>
+                {
+                    launched = Process.GetProcessesByName("TORB").FirstOrDefault(process => SamePath(process, installedExe));
+                    return launched != null && launched.MainWindowHandle != IntPtr.Zero;
+                }, "successful MSI automatically starts the installed TORB main window", 25000);
+                using (launched!)
+                {
+                    Check(FileVersionInfo.GetVersionInfo(installedExe).ProductVersion!.StartsWith("0.2.2"), "automatically started executable is the new installed version");
+                    launched!.CloseMainWindow();
+                    Check(launched.WaitForExit(10000), "verification launch exits normally without opening a site");
+                }
+
+            }
+        }
+        finally
+        {
+            foreach (var installer in installers)
+            {
+                CancelInstaller(installer);
+                installer.Dispose();
+            }
+            if (!fixture.HasExited)
+            {
+                fixture.CloseMainWindow();
+                fixture.WaitForExit(5000);
+            }
+            if (File.Exists(Path.Combine(install, "TORB.exe")))
+            {
+                using var remove = Start("msiexec.exe", "/x", package, "/qn", "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-uninstall.log"));
+                if (!remove.WaitForExit(30000) || remove.ExitCode != 0)
+                    throw new Exception("UI verification product uninstall failed");
+            }
+        }
+        Check(!File.Exists(Path.Combine(install, "TORB.exe")), "interactive verification installation is removed");
+        Console.WriteLine($"RESULT {passed} real MSI UI, consent and installed startup checks passed on private non-input desktop");
+    }
+    private static void CancelInstaller(Process process)
+    {
+        if (process.HasExited)
+            return;
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out var owner);
+            if (owner != process.Id)
+                return true;
+            var no = GetDlgItem(window, 7);
+            var finish = FindButton(window, "完了");
+            var cancel = FindButton(window, "キャンセル");
+            if (no != IntPtr.Zero)
+                PostMessage(no, 0x00f5, IntPtr.Zero, IntPtr.Zero);
+            else if (finish != IntPtr.Zero)
+                PostMessage(finish, 0x00f5, IntPtr.Zero, IntPtr.Zero);
+            else if (cancel != IntPtr.Zero)
+                PostMessage(cancel, 0x00f5, IntPtr.Zero, IntPtr.Zero);
+            else
+                PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        if (!process.WaitForExit(10000))
+            throw new Exception("Installer verification remains pending: PID " + process.Id);
+    }
+    private static bool SamePath(Process process, string expected)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(process.MainModule!.FileName), expected, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
+    private static void ChooseOptions(int process, bool shortcut)
+    {
+        var window = WaitWindow(process, handle => FindButton(handle, "インストール") != IntPtr.Zero);
+        var checkbox = FindButton(window, "デスクトップにショートカットを作成する");
+        Check(checkbox != IntPtr.Zero && SendMessage(checkbox, 0x00f0, IntPtr.Zero, IntPtr.Zero) == IntPtr.Zero, "real MSI offers an initially unchecked desktop shortcut option");
+        if (shortcut)
+            SendMessage(checkbox, 0x00f5, IntPtr.Zero, IntPtr.Zero);
+        PostMessage(FindButton(window, "インストール"), 0x00f5, IntPtr.Zero, IntPtr.Zero);
+    }
+    private static IntPtr FindButton(IntPtr parent, string title)
+    {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(parent, (window, _) => { var text = new StringBuilder(512); GetWindowText(window, text, text.Capacity); if (text.ToString() == title) result = window; return true; }, IntPtr.Zero);
+        return result;
+    }
+    private static IntPtr WaitWindow(int process, Func<IntPtr, bool> predicate)
+    {
+        IntPtr found = IntPtr.Zero;
+        Wait(() =>
+        {
+            EnumWindows((window, _) => { GetWindowThreadProcessId(window, out var owner); if (owner == process && predicate(window)) found = window; return true; }, IntPtr.Zero);
+            return found != IntPtr.Zero;
+        }, "expected installer dialog appears", 15000);
+        return found;
+    }
+    private static void Wait(Func<bool> ready, string label, int milliseconds = 10000)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!ready() && watch.ElapsedMilliseconds < milliseconds)
+            Thread.Sleep(25);
+        Check(ready(), label);
+    }
+    private static Process Start(string file, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(file) { UseShellExecute = false };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        return Process.Start(start)!;
+    }
+    private static void GuardNoInstalledProduct()
+    {
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            foreach (var path in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
+            {
+                using var uninstall = hive.OpenSubKey(path);
+                if (uninstall == null)
+                    continue;
+                foreach (var name in uninstall.GetSubKeyNames())
+                {
+                    using var item = uninstall.OpenSubKey(name);
+                    if (item?.GetValue("DisplayName") as string == "TORB")
+                        throw new InvalidOperationException("An existing TORB installation must not be changed by this verification");
+                }
+            }
+    }
+}

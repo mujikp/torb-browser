@@ -23,11 +23,11 @@ public static class MixedContentInspector
         {
             var attributes = el.LocalName switch
             {
-                "img" or "source" => new[] { "src" },
+                "img" or "source" => new[] { "src", "data-src", "data-original" },
                 "a" or "area" or "base" => ["href"],
                 "form" => ["action"],
                 "button" or "input" when el.HasAttribute("formaction") => ["formaction"],
-                "video" => ["src", "poster"],
+                "video" => ["src", "poster", "data-src"],
                 "audio" or "script" or "iframe" or "frame" or "embed" or "track" => ["src"],
                 "object" => ["data"],
                 "image" or "use" => ["href", "xlink:href"],

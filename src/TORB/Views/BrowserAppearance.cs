@@ -16,6 +16,7 @@ public sealed partial class BrowserForm
     private double fadeAmount;
     private bool backgroundPriority;
     private bool appearanceInitialized;
+    private int backdropVersion, vividVersion = -1, readableVersion = -1;
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
@@ -31,13 +32,13 @@ public sealed partial class BrowserForm
         if (appearance != null) ApplyTitleBar();
     }
     private ThemePalette Palette => ThemePalette.For(appearance.Current.Mode);
-    private readonly Label stateBadge = new() { Text = "READY", Width = 112, TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Right, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
-    private readonly FlowLayoutPanel tags = new() { Name = "TagOutline", Dock = DockStyle.Top, MinimumSize = new Size(0, 42), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 4), WrapContents = true, AutoScroll = false };
+    private readonly Label stateBadge = new BackdropLabel() { Text = "READY", Width = 112, TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Right, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+    private readonly FlowLayoutPanel tags = new BackdropFlowLayoutPanel() { Name = "TagOutline", Dock = DockStyle.Top, MinimumSize = new Size(0, 42), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 4), WrapContents = true, AutoScroll = false };
     private Label? rulePreview;
-    private readonly Label selectedTag = new() { AutoSize = false, Width = 240, Height = 32, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
+    private readonly Label selectedTag = new BackdropLabel() { AutoSize = false, Width = 240, Height = 32, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
     private ListBox? ruleList;
     private string? outlineSource;
-    private bool HasBackdrop => backgroundImage != null;
+    private bool HasBackdrop => backgroundImage != null && ((appearance.Current.VideoFile != null || appearance.Current.VideoFolder != null) ? appearance.Current.ShowBackgroundVideos : appearance.Current.ShowBackgroundImages);
     private static Bitmap DecodeBackground(string path)
     {
         if (new FileInfo(path).Length > 20 * 1024 * 1024)
@@ -57,18 +58,19 @@ public sealed partial class BrowserForm
     }
     private void InitializeAppearance()
     {
+        DoubleBuffered = true;
         videoPlayer.Frame += fresh =>
         {
-            if (IsDisposed || appearance.Current.VideoFolder == null)
+            if (IsDisposed || (appearance.Current.VideoFolder == null && appearance.Current.VideoFile == null))
             {
                 fresh.Dispose();
                 return;
             }
             backgroundImage?.Dispose();
             backgroundImage = fresh;
-            if (!reader.TransparentBackdrop && style.Background == null)
+            if (!reader.TransparentBackdrop)
             {
-                reader.BackgroundPainter = g => DrawBackdrop(g, reader.ClientRectangle, reader, true);
+                reader.BackgroundPainter = g => DrawBackdrop(g, reader.ClientRectangle, reader);
                 reader.TransparentBackdrop = true;
                 Render();
             }
@@ -96,7 +98,13 @@ public sealed partial class BrowserForm
         try
         {
             var value = appearance.Current;
-            if (value.VideoFolder is { } video)
+            videoPlayer.SetMuted(value.IsBackgroundMuted);
+            videoPlayer.SetVisualEnabled(value.ShowBackgroundVideos);
+            if (value.VideoFile is { } singleVideo)
+            {
+                videoPlayer.StartFile(singleVideo);
+            }
+            else if (value.VideoFolder is { } video)
             {
                 videoPlayer.Start(video, value.RandomOrder);
             }
@@ -117,7 +125,7 @@ public sealed partial class BrowserForm
             backgroundImage = fresh;
 
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { fresh?.Dispose();  status.Text = e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { fresh?.Dispose();  status.Text = e.Message; }
         InvalidateBackdrop();
     }
     private Bitmap? TryImage(int index)
@@ -133,7 +141,7 @@ public sealed partial class BrowserForm
                 backgroundIndex = at;
                 return image;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { }
         }
         return null;
     }
@@ -141,7 +149,7 @@ public sealed partial class BrowserForm
     {
         var value = appearance.Current;
         var elapsed = backgroundClock.Elapsed.TotalSeconds;
-        if (elapsed < value.HoldSeconds || backgroundFiles.Length < 2)
+        if (!value.ShowBackgroundImages || elapsed < value.HoldSeconds || backgroundFiles.Length < 2)
             return;
         if (nextBackground == null)
         {
@@ -166,46 +174,60 @@ public sealed partial class BrowserForm
     }
     private void InvalidateBackdrop()
     {
-        if (!appearanceInitialized || Disposing || IsDisposed)
-            return;
-        readableBackdrop?.Dispose();
-        readableBackdrop = null;
-        vividBackdrop?.Dispose();
-        vividBackdrop = null;
+        if (!appearanceInitialized || Disposing || IsDisposed) return;
+        backdropVersion++;
         Invalidate();
-        if (reader.Visible)
+        void Visit(Control parent)
         {
-            reader.Parent?.Invalidate();
-            reader.Invalidate();
+            foreach (Control control in parent.Controls)
+            {
+                if (!control.Visible) continue;
+                if (control == reader) reader.InvalidateBackdropFrame();
+                else if (control is IBackdropSurface) control.Invalidate(false);
+                Visit(control);
+            }
         }
-        foreach (Control panel in Controls.Find("SettingsPanel", true))
-        if (panel.Visible)
-            panel.Invalidate();
+        Visit(this);
     }
-    internal void DrawBackdrop(Graphics g, Rectangle bounds, Control? relative = null, bool menu = false)
+    protected override void OnSizeChanged(EventArgs e)
     {
-        if (!appearanceInitialized || Disposing || IsDisposed)
+        base.OnSizeChanged(e);
+        if (appearanceInitialized) InvalidateBackdrop();
+    }
+    internal void DrawSurfaceBackdrop(Graphics graphics, Control control, double opacity)
+    {
+        DrawBackdrop(graphics, control.ClientRectangle, control);
+        for (var parent = control.Parent; parent != null && parent != this; parent = parent.Parent)
         {
-            using var solid = new SolidBrush(Palette.Chrome);
-            g.FillRectangle(solid, bounds);
-            return;
+            var inherited = parent switch { BackdropPanel panel => panel.SurfaceOpacity, BackdropTableLayoutPanel table => table.SurfaceOpacity, BackdropFlowLayoutPanel flow => flow.SurfaceOpacity, _ => 0 };
+            opacity = 1 - (1 - opacity) * (1 - inherited);
         }
-        if (relative == null && menu)
+        if (opacity > 0)
         {
-            DrawBackdropRaw(g, bounds, null, true);
-            return;
+            using var shade = new SolidBrush(Color.FromArgb((int)(Math.Clamp(opacity, 0, 1) * 255), Palette.Chrome));
+            graphics.FillRectangle(shade, control.ClientRectangle);
         }
-        bool readable = menu || !backgroundPriority;
-        ref Bitmap? cache = ref (readable ? ref readableBackdrop : ref vividBackdrop);
-        if (cache == null || cache.Width != ClientSize.Width || cache.Height != ClientSize.Height)
+    }
+    internal void DrawBackdrop(Graphics graphics, Rectangle bounds, Control? relative = null, bool menu = false)
+    {
+        if (!appearanceInitialized || Disposing || IsDisposed || ClientSize.Width < 1 || ClientSize.Height < 1)
         {
-            cache?.Dispose();
-            cache = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
-            using var graphics = Graphics.FromImage(cache);
-            DrawBackdropRaw(graphics, ClientRectangle, null, readable);
+            using var solid = new SolidBrush(Palette.Chrome); graphics.FillRectangle(solid, bounds); return;
+        }
+        ref Bitmap? cache = ref (menu ? ref readableBackdrop : ref vividBackdrop);
+        ref int version = ref (menu ? ref readableVersion : ref vividVersion);
+        if (cache == null || cache.Size != ClientSize)
+        {
+            cache?.Dispose(); cache = new Bitmap(ClientSize.Width, ClientSize.Height); version = -1;
+        }
+        if (version != backdropVersion)
+        {
+            using var target = Graphics.FromImage(cache);
+            DrawBackdropRaw(target, ClientRectangle, null, menu);
+            version = backdropVersion;
         }
         var offset = relative == null ? Point.Empty : PointToClient(relative.PointToScreen(Point.Empty));
-        g.DrawImageUnscaled(cache, -offset.X, -offset.Y);
+        graphics.DrawImageUnscaled(cache, -offset.X, -offset.Y);
     }
     private void DrawBackdropRaw(Graphics g, Rectangle bounds, Control? relative = null, bool menu = false)
     {
@@ -224,15 +246,16 @@ public sealed partial class BrowserForm
             double scale = Math.Max(area.Width / (double)image.Width, area.Height / (double)image.Height);
             var dest = new Rectangle(area.X + (area.Width - (int)(image.Width * scale)) / 2, area.Y + (area.Height - (int)(image.Height * scale)) / 2, (int)(image.Width * scale), (int)(image.Height * scale));
             using var attr = new ImageAttributes();
+            attr.SetWrapMode(WrapMode.TileFlipXY);
             var matrix = new ColorMatrix { Matrix33 = (float)alpha };
             attr.SetColorMatrix(matrix);
             g.DrawImage(image, dest, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attr);
         }
-        if (backgroundImage != null)
+        if (HasBackdrop && backgroundImage != null)
             ImageLayer(backgroundImage, 1);
-        if (nextBackground != null)
+        if (HasBackdrop && nextBackground != null)
             ImageLayer(nextBackground, fadeAmount);
-        var opacity = backgroundPriority && !menu ? .18 : appearance.Current.MenuOpacity;
+        var opacity = menu ? appearance.Current.MenuOpacity : 0;
         using (var scrim = new SolidBrush(Color.FromArgb((int)(opacity * 255), p.Chrome)))
             g.FillRectangle(scrim, area);
         g.Restore(saved);
@@ -244,18 +267,9 @@ public sealed partial class BrowserForm
         else
             base.OnPaintBackground(e);
     }
-    private sealed class ThemePanel(BrowserForm owner) : Panel
-    {
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            owner.DrawBackdrop(e.Graphics, ClientRectangle, this, true);
-            using var border = new Pen(owner.Palette.Border);
-            e.Graphics.DrawRectangle(border, 0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
-        }
-    }
     private sealed class ThemeMenuRenderer(BrowserForm owner) : ToolStripProfessionalRenderer
     {
-        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => owner.DrawBackdrop(e.Graphics, e.ToolStrip.ClientRectangle, menu: true);
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => owner.DrawBackdrop(e.Graphics, e.ToolStrip.ClientRectangle, e.ToolStrip, menu: true);
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
             using var pen = new Pen(owner.Palette.Border);
@@ -293,6 +307,7 @@ public sealed partial class BrowserForm
         ApplyTitleBar();
         void Visit(Control control)
         {
+            if (control is PageVideoView video) { video.ApplyTheme(p); return; }
             if (control == reader)
             {
                 reader.BackColor = p.Surface;
@@ -306,7 +321,7 @@ public sealed partial class BrowserForm
             }
             else if (control is Button button)
             {
-                button.BackColor = p.Chrome;
+                button.BackColor = Color.Transparent;
                 button.ForeColor = p.Text;
                 button.FlatAppearance.MouseOverBackColor = p.Selection;
             }
@@ -322,12 +337,12 @@ public sealed partial class BrowserForm
         BackColor = p.Chrome;
         foreach (Control c in Controls)
             Visit(c);
-        status.BackColor = p.Chrome;
-        activityText.Parent!.BackColor = p.Chrome;
-        stateBadge.BackColor = p.Chrome;
+        status.BackColor = activityText.Parent!.BackColor = stateBadge.BackColor = Color.Transparent;
         reader.Visible = !backgroundPriority;
-        reader.BackgroundPainter = g => DrawBackdrop(g, reader.ClientRectangle, reader, true);
-        reader.TransparentBackdrop = HasBackdrop && style.Background == null;
+        reader.BackgroundPainter = g => DrawBackdrop(g, reader.ClientRectangle, reader);
+        reader.TransparentBackdrop = HasBackdrop;
+        reader.TextShadowOpacity = appearance.Current.MenuOpacity;
+        RefreshBackgroundControls();
         tip.BackColor = p.Surface;
         tip.ForeColor = p.Text;
         Render();

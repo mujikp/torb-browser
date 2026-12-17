@@ -17,6 +17,13 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Contains("--installer-ui-child")) { RunVerification(InstallerUiTests.Run); return; }
+        if (args.Contains("--installer-ui")) { FeatureTests.Run(childMode: "--installer-ui-child"); return; }
+        if (args.Contains("--setup-close-child")) { RunVerification(SetupCloseTests.Run); return; }
+        if (args.Contains("--setup-close")) { FeatureTests.Run(childMode: "--setup-close-child"); return; }
+        if (args.Contains("--update-ui-child")) { RunVerification(UpdateUiTests.Run); return; }
+        if (args.Contains("--update-ui")) { FeatureTests.Run(childMode: "--update-ui-child"); return; }
+        if (args.Contains("--media-network")) { Task.Run(MediaNetworkTests.Run).GetAwaiter().GetResult(); return; }
         if (args.Contains("--yahoo-review")) { YahooReviewTests.Run().GetAwaiter().GetResult(); return; }
         if (args.Contains("--features-child")) { FeatureTests.RunChild(false); return; }
         if (args.Contains("--video-child")) { FeatureTests.RunChild(true); return; }
@@ -39,6 +46,11 @@ internal static class Program
         if (args.Contains("--search-timing")) { SearchProbe.Timing().GetAwaiter().GetResult(); return; }
         ParserAndTypography(); SiteDefaults(); MixedContent(); InputAndBookmarks(); Integrity(); Task.Run(Network).GetAwaiter().GetResult();
         Console.WriteLine($"RESULT {passed} checks passed");
+    }
+    private static void RunVerification(Action verification)
+    {
+        try { verification(); }
+        catch (Exception error) { Console.Error.WriteLine(error); Environment.Exit(1); }
     }
     static void LayoutChecks()
     {
@@ -383,6 +395,7 @@ internal sealed class NetProbe : EventListener
 
 internal sealed class FakeSocks : IDisposable
 {
+    internal Func<string, MediaFixtureResponse?>? MediaResponse;
     readonly TcpListener listener = new(IPAddress.Loopback, 0);
     readonly CancellationTokenSource stop = new();
     readonly Task loop;
@@ -448,6 +461,11 @@ internal sealed class FakeSocks : IDisposable
             var head = new StringBuilder(); var b = new byte[1];
             while (!head.ToString().EndsWith("\r\n\r\n")) { await wire.ReadExactlyAsync(b); head.Append((char)b[0]); }
             var raw = head.ToString(); Requests.Add(raw); var path = raw.Split(' ')[1];
+            if (MediaResponse?.Invoke(path) is { } mediaResponse)
+            {
+                await wire.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {mediaResponse.ContentType}\r\n{mediaResponse.ExtraHeaders}Content-Length: {mediaResponse.DeclaredLength ?? mediaResponse.Bytes.Length}\r\nConnection: close\r\n\r\n"));
+                await wire.WriteAsync(mediaResponse.Bytes); return;
+            }
             var body = "<h1>見出し</h1><p>本文<a href='/plain'>リンク</a></p><img src='/image'><script src='/script'></script>";
             var extra = ""; var status = "200 OK"; var type = "text/html; charset=utf-8";
             switch (path)

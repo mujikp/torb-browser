@@ -6,7 +6,7 @@ public sealed partial class BrowserForm : Form
 {
     private readonly TextBox address = new() { Width = 540, PlaceholderText = "URL または DuckDuckGo検索" };
     private readonly LinkReader reader = new() { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, DetectUrls = false, EnableAutoDragDrop = false, HideSelection = false };
-    private readonly Label status = new() { AutoSize = true, Text = "Torを準備しています。" };
+    private readonly Label status = new BackdropLabel() { AutoSize = true, Text = "Torを準備しています。" };
     private readonly ReadingStyle style = new();
     private TorSession? tor;
     private bool useTor;
@@ -23,7 +23,7 @@ public sealed partial class BrowserForm : Form
     private TextPage? page;
     private RtfPage? rendered;
     private readonly ToolTip tip = new();
-    private readonly Label activityText = new() { Text = "Torを準備しています。", AccessibleName = "読み込み状態" };
+    private readonly Label activityText = new BackdropLabel() { Text = "Torを準備しています。", AccessibleName = "読み込み状態" };
     private readonly ProgressBar progress = new();
     private readonly System.Windows.Forms.Timer feedbackTimer = new() { Interval = 100 };
     private readonly Stopwatch navigationTimer = new();
@@ -59,6 +59,8 @@ public sealed partial class BrowserForm : Form
         Font = new("Yu Gothic UI", 10);
         BuildLayout();
         InitializeAppearance();
+        InitializePageMediaLayout();
+        reader.ViewportChanged += OnReaderViewportChanged;
         feedbackTimer.Tick += (_, _) => { if (loading != null) SetBusyFeedback(); };
         status.Text = "通常接続で利用できます。URLを入力してください。";
         SetFeedback("準備完了 · 通常接続で利用できます", Color.FromArgb(35, 110, 70));
@@ -77,6 +79,7 @@ public sealed partial class BrowserForm : Form
         if (useTor == torRequested && ready)
             return;
         StopNavigation();
+        RetirePageMedia();
         var previous = connectionPreparation;
         connectionPreparation = null;
         previous?.Cancel();
@@ -88,6 +91,8 @@ public sealed partial class BrowserForm : Form
             connectionButton.Text = useTor ? "Tor接続 ▾" : "通常接続 ▾";
         if (!torRequested)
         {
+            Render();
+            _ = RefreshCurrentPageMediaAsync();
             status.Text = "通常接続で利用できます。";
             SetFeedback("準備完了 · 通常接続で利用できます", Color.FromArgb(35, 110, 70));
             return;
@@ -133,6 +138,8 @@ public sealed partial class BrowserForm : Form
             if (connectionPreparation != request || !useTor || IsDisposed)
                 return;
             ready = true;
+            Render();
+            _ = RefreshCurrentPageMediaAsync();
             status.Text = "Tor接続の準備ができました。URLを入力してください。";
             SetFeedback("準備完了 · Tor経由で接続します", Color.FromArgb(35, 110, 70));
         }
@@ -145,6 +152,9 @@ public sealed partial class BrowserForm : Form
         if (disposing && !servicesDisposed)
         {
             servicesDisposed = true;
+            mediaLayoutTimer.Stop();
+            mediaLayoutTimer.Dispose();
+            RetirePageMedia();
             DisposeAppearance();
             feedbackTimer.Stop();
             feedbackTimer.Dispose();
@@ -178,6 +188,7 @@ public sealed partial class BrowserForm : Form
     private void SetBusyFeedback() => SetFeedback($"読み込み中… {navigationTimer.Elapsed.TotalSeconds:F1}秒 · Escまたは■で中止" + (page != null ? "（前のページを表示中）" : ""), Color.FromArgb(30, 75, 140));
     private void StopNavigation()
     {
+        CancelPageMediaRequests();
         var pending = loading;
         loading = null;
         pending?.Cancel();
@@ -205,6 +216,7 @@ public sealed partial class BrowserForm : Form
             status.Text = "Torの準備完了を待つか、通常接続を選んでください。";
             return;
         }
+        CancelPageMediaRequests();
         loading?.Cancel();
         var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         loading = request;
@@ -247,6 +259,7 @@ public sealed partial class BrowserForm : Form
             request.Token.ThrowIfCancellationRequested();
             if (IsDisposed || loading != request)
                 return;
+            RetirePageMedia();
             page = PageSections.ApplySaved(result, siteRules);
             address.Text = result.Url;
             RefreshBookmarkStar();
@@ -271,6 +284,7 @@ public sealed partial class BrowserForm : Form
             status.Text = $"{(useTor ? "Tor接続" : "通常接続")} · HTTPS · {timer.Elapsed.TotalSeconds:F1}秒 · {result.Spans.Sum(x => x.Text.Length):N0}文字{blocked}";
             if (BrowserInput.GoogleRequiresJavaScript(result))
                 status.Text = "GoogleがJavaScriptを要求しています。JS無効のため検索結果を表示できません。";
+            _ = RefreshCurrentPageMediaAsync();
         }
         catch (OperationCanceledException) { if (loading == request && !IsDisposed) { status.Text = request.IsCancellationRequested ? "読み込みを中止しました。" : "読み込みが時間切れになりました。"; SetFeedback(request.IsCancellationRequested ? "中止しました" : "読み込み失敗 · 時間切れ", Color.FromArgb(140, 85, 20)); } }
         catch (InvalidDataException e) { if (loading == request && !IsDisposed) { status.Text = e.Message; SetFeedback("読み込み失敗 · " + e.Message, Color.Firebrick); } }
@@ -290,13 +304,19 @@ public sealed partial class BrowserForm : Form
         if (page == null)
             return;
         var start = reader.SelectionStart;
-        rendered = ReadingRenderer.Render(page, EffectiveStyle(), HasBackdrop && style.Background == null);
+        rendered = ReadingRenderer.Render(page, EffectiveStyle(), HasBackdrop && style.Background == null, GetMediaRenderContext());
         var zoom = reader.ZoomFactor;
-        reader.Rtf = rendered.Rtf;
-        reader.SetLinks(rendered.Links);
-        // RichEdit can reset native zoom while streaming RTF; reapply even if cached zoom is unchanged.
-        reader.ZoomFactor = 1f;
-        reader.ZoomFactor = zoom;
-        reader.Select(Math.Min(start, reader.TextLength), 0);
+        reader.BeginDocumentUpdate();
+        try
+        {
+            reader.Rtf = rendered.Rtf;
+            reader.SetLinks(rendered.Links);
+            // RichEdit can reset native zoom while streaming RTF; reapply even if cached zoom is unchanged.
+            reader.ZoomFactor = 1f;
+            reader.ZoomFactor = zoom;
+            reader.Select(Math.Min(start, reader.TextLength), 0);
+        }
+        finally { reader.EndDocumentUpdate(); }
+        UpdatePageVideoPositions();
     }
 }

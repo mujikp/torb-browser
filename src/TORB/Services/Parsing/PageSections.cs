@@ -49,6 +49,15 @@ public static class PageSections
         }
         return string.Join(" > ", parts);
     }
+    internal static string DescribeElement(IElement element)
+    {
+        string Describe(IElement current) => current.LocalName + (string.IsNullOrWhiteSpace(current.Id) ? "" : "#" + current.Id);
+        var role = element.LocalName switch { "main" => "本文", "article" => "記事", "nav" => "ナビゲーション", "aside" => "補足欄", "header" => "ヘッダー", "footer" => "フッター", _ => "選択した範囲" };
+        var context = element.Closest("main,article,[role='main']");
+        var label = role + "（" + Describe(element) + "）";
+        if (context != null && context != element) label = Describe(context) + " 内の " + label;
+        return label.Length > 300 ? label[..300] : label;
+    }
     public static TextPage Select(TextPage page, string? selector) => page.SourceHtml is { } html ? PageParser.Parse(html, page.Url, selector: selector, allowHttpReferences: page.HttpReferencesApproved) : page;
     public static TextPage ApplySaved(TextPage page, SiteRuleStore rules) => rules.Items.FirstOrDefault(x => x.Domain == new Uri(page.Url).IdnHost) is { } rule ? Select(page, rule.Selector) : page;
     public static PageSection? FromSourceSelection(string html, int start, int length)

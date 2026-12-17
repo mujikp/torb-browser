@@ -52,62 +52,10 @@ public static class ReadingRenderer
         }
         return b.ToString();
     }
-    public static RtfPage Render(TextPage page, ReadingStyle style, bool transparentBackground = false)
+    public static RtfPage Render(TextPage page, ReadingStyle style, bool transparentBackground = false, PageMediaRenderContext? mediaContext = null)
     {
-        var fonts = new List<string>();
-        var colors = new List<Color>();
-        int FontIndex(string font)
-        {
-            var index = fonts.IndexOf(font);
-            if (index < 0)
-            {
-                index = fonts.Count;
-                fonts.Add(font);
-            }
-            return index;
-        }
-        int ColorIndex(Color color)
-        {
-            var index = colors.FindIndex(c => c.ToArgb() == color.ToArgb());
-            if (index < 0)
-            {
-                index = colors.Count;
-                colors.Add(color);
-            }
-            return index + 1;
-        }
-        var b = new StringBuilder("\\viewkind4\\pard ");
-        var plain = new StringBuilder();
-        var links = new List<LinkRange>();
-        var baseSize = page.BodyStyle?.FontSize ?? 12;
-        foreach (var span in page.Spans)
-        {
-            var site = span.Site ?? new SiteTypography("serif", 12, 0, 1.2m, Color.Black, page.Background ?? Color.White, span.Link != null);
-            var selectedColor = span.Link != null ? style.LinkColor : span.Heading > 0 ? style.HeadingColors[span.Heading - 1] : span.Emphasis ? style.StrongColor : style.TextColor;
-            var color = ColorIndex(selectedColor ?? site.Color);
-            var background = ColorIndex(style.Background ?? site.Background);
-            var font = FontIndex(ResolveFont(style.FontFamily ?? site.FontFamily));
-            var size = Math.Clamp(style.FontSize.HasValue ? style.FontSize.Value * site.FontSize / baseSize : site.FontSize, 4, 150);
-            var halfPoints = (int)Math.Round(size * 2);
-            var lineTwips = (int)Math.Round(size * (style.LineHeight ?? site.LineHeight) * 20);
-            b.Append($"\\f{font}\\cf{color}{(transparentBackground ? "" : $"\\highlight{background}")}\\fs{halfPoints}\\sl{lineTwips}\\slmult0\\expndtw{(int)Math.Round((style.LetterSpacing ?? site.LetterSpacing) * 20)}");
-            b.Append(span.Bold ? "\\b" : "\\b0").Append(span.Italic ? "\\i" : "\\i0").Append(site.Underline ? "\\ul " : "\\ul0 ");
-            // RTF is generated exclusively from escaped text, never from page markup.
-            var text = span.Text.Replace("\r\n", "\n").Replace("\r", "\n");
-            text = new string(text.Where(c => !char.IsControl(c) || c is '\n' or '\t').ToArray());
-            b.Append(Escape(text));
-            if (span.Link != null)
-                links.Add(new(plain.Length, text.Length, span.Link, ResolveFont(style.FontFamily ?? site.FontFamily), halfPoints / 2m, style.LineHeight ?? site.LineHeight));
-            plain.Append(text);
-        }
-        var header = new StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0{\\fonttbl");
-        if (fonts.Count == 0)
-            fonts.Add("Times New Roman");
-        for (var i = 0; i < fonts.Count; i++)
-            header.Append($"{{\\f{i} ").Append(Escape(fonts[i])).Append(";}");
-        header.Append("}{\\colortbl;");
-        foreach (var c in colors)
-            header.Append($"\\red{c.R}\\green{c.G}\\blue{c.B};");
-        return new(header.Append('}').Append(b).Append('}').ToString(), plain.ToString(), links);
+        var document = new RtfDocumentBuilder(page, style, transparentBackground, mediaContext);
+        foreach (var span in page.Spans) document.Append(span);
+        return document.Build();
     }
 }

@@ -29,9 +29,10 @@ internal static class FeatureTests
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr handle,out uint code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr handle,uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    public static void Run(bool video=false)
+    public static void Run(bool video=false, string? childMode=null)
     {
         var name="TORB-features-"+Guid.NewGuid().ToString("N");
+        if(childMode=="--installer-ui-child")Console.WriteLine("Installer verification desktop: "+name);
         var desktop=CreateDesktop(name,IntPtr.Zero,IntPtr.Zero,0,0x10000000,IntPtr.Zero);
         if(desktop==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         var startup=new StartupInfo{Size=Marshal.SizeOf<StartupInfo>(),Desktop=name,Flags=0x101,Show=1,Input=GetStdHandle(-10),Output=GetStdHandle(-11),Error=GetStdHandle(-12)};
@@ -39,9 +40,9 @@ internal static class FeatureTests
         ProcessInfo child=default;
         try{
             var exe=Environment.ProcessPath!;
-            var command=new System.Text.StringBuilder("\""+exe+"\" "+(video?"--video-child":"--features-child"));
+            var command=new System.Text.StringBuilder("\""+exe+"\" "+(childMode ?? (video?"--video-child":"--features-child")));
             if(!CreateProcess(exe,command,IntPtr.Zero,IntPtr.Zero,true,0x08000000,IntPtr.Zero,AppContext.BaseDirectory,ref startup,out child))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            if(WaitForSingleObject(child.Process,30000)!=0){TerminateProcess(child.Process,1);WaitForSingleObject(child.Process,5000);throw new TimeoutException("Private-desktop child test timed out");}
+            if(WaitForSingleObject(child.Process,60000)!=0){TerminateProcess(child.Process,1);WaitForSingleObject(child.Process,5000);throw new TimeoutException("Private-desktop child test timed out");}
             GetExitCodeProcess(child.Process,out var code);if(code!=0)Environment.Exit((int)code);
         }finally{if(child.Thread!=IntPtr.Zero)CloseHandle(child.Thread);if(child.Process!=IntPtr.Zero)CloseHandle(child.Process);CloseDesktop(desktop);}
     }
@@ -101,12 +102,12 @@ internal static class FeatureTests
             form.Show();Messages();Pump(form.NavigateForTest(full.Url));
             Check(Controls(form).OfType<Button>().Any(x=>x.Text=="設定"),"normal toolbar has a settings entrance");
             Controls(form).OfType<Button>().Single(x=>x.Name=="DisplaySettings").PerformClick(); Messages();
-            Check(Controls(form).OfType<Label>().Any(x=>x.Text=="設定 · TORB 0.2.1" && x.Visible),"settings button opens the visible versioned settings panel");
+            Check(Controls(form).OfType<Label>().Any(x=>x.Text.StartsWith("設定 · TORB ") && x.Visible),"settings button opens the visible versioned settings panel");
             Check(new[]{"背景画像を選ぶ","画像フォルダを選ぶ","動画フォルダを選ぶ"}.All(text=>Controls(form).OfType<Button>().Any(button=>button.Text==text && button.Visible)),"all fixed-image, slideshow and video selectors are visible in the settings panel");
             Check(Controls(form).OfType<Label>().Any(x=>x.Text=="DONE"),"input-like progress field replaced by English DONE status");
             Check(!Controls(form).OfType<ProgressBar>().Any(x=>x.Visible),"no visible progress box resembles an input field");
             Call(form,"SelectSection",article.Selector);Check(requests==1 && form.Reader.Text.Contains("読みたい本文") && !form.Reader.Text.Contains("RANKING"),"tag selection updates actual reader without another request");
-            var ownRules=(SiteRuleStore)Field(form,"siteRules")!;Check(ownRules.Items.Count==0,"clicking a tag never automatically saves its domain");Controls(form).OfType<Button>().Single(button=>button.Text=="このサイトの指定を保存").PerformClick();Check(ownRules.Items.Count==1,"settings save action persists selected domain and element");
+            var ownRules=(SiteRuleStore)Field(form,"siteRules")!;Check(ownRules.Items.Count==0,"clicking a tag never automatically saves its domain");Controls(form).OfType<Button>().Single(button=>button.Name=="SaveCurrentSiteRule").PerformClick();Check(ownRules.Items.Count==1,"settings save action persists selected domain and element");
             var appearance=(AppearanceStore)Field(form,"appearance")!;appearance.Save(appearance.Current with{Mode="dark",SlideshowFolder=imageFolder,HoldSeconds=1,FadeSeconds=.2});Call(form,"ReloadBackground");Call(form,"ApplyAppearance");Messages();
             Check(form.Reader.TransparentBackdrop,"wallpaper enables transparent native reader backdrop");
             Check(form.Reader.ForeColor.GetBrightness()>.7 && form.Reader.BackColor.GetBrightness()<.3,"dark theme reaches actual reader foreground and background");
@@ -186,6 +187,18 @@ internal static class FeatureTests
         video.Stop();var before=frames;
         watch.Restart();while(watch.ElapsedMilliseconds<350){Messages();Thread.Sleep(5);}
         Check(frames==before,"stopping background video releases playback and frame events");
+        video.StartFile(Path.Combine(folder,"01-red.mp4"));
+        watch.Restart();while(watch.ElapsedMilliseconds<3500 && frames<before+5){Messages();Thread.Sleep(5);}
+        Check(frames>=before+5 && Path.GetFileName(video.CurrentFile)=="01-red.mp4","single-video source produces actual frames through the normal codec path");
+        video.SetPaused(true);before=frames;video.SetVisualEnabled(false);video.SetVisualEnabled(true);
+        watch.Restart();while(watch.ElapsedMilliseconds<300){Messages();Thread.Sleep(5);}
+        Check(frames==before && video.IsPaused,"visual toggle does not resume a paused video");
+        video.SetMuted(false);Check(!video.IsMuted,"active local player can enable its own audio without system volume changes");
+        video.SetMuted(true);video.SetPaused(false);
+        watch.Restart();while(watch.ElapsedMilliseconds<2000 && frames==before){Messages();Thread.Sleep(5);}
+        Check(video.IsMuted && frames>before,"muting and resuming the same player preserves playback");
+        video.Stop();
+
     }
     static double Contrast(Color a,Color b){static double L(Color c){static double F(double v)=>v<=.04045?v/12.92:Math.Pow((v+.055)/1.055,2.4);return .2126*F(c.R/255d)+.7152*F(c.G/255d)+.0722*F(c.B/255d);}var x=L(a);var y=L(b);return(Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);}
 }

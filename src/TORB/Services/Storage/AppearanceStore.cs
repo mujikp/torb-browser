@@ -32,10 +32,14 @@ public sealed class AppearanceStore
     }
     private static void Validate(AppearanceSettings value)
     {
-        if (value.Mode is not ("light" or "dark" or "sepia") || !double.IsFinite(value.MenuOpacity) || value.MenuOpacity < .70 || value.MenuOpacity > .98)
+        if (value.Mode is not ("light" or "dark" or "sepia") || !double.IsFinite(value.MenuOpacity) || value.MenuOpacity < 0 || value.MenuOpacity > .98)
             throw new InvalidDataException("外観設定を読み込めません。");
         if (!double.IsFinite(value.HoldSeconds) || value.HoldSeconds < 1 || value.HoldSeconds > 3600 || !double.IsFinite(value.FadeSeconds) || value.FadeSeconds < .1 || value.FadeSeconds > 30 || (value.SlideshowFolder != null && !Path.IsPathRooted(value.SlideshowFolder)) || (value.VideoFolder != null && !Path.IsPathRooted(value.VideoFolder)) || (value.VideoFolder != null && value.SlideshowFolder != null))
             throw new InvalidDataException("背景の切替設定が不正です。");
+        if (value.VideoFile is { } videoFile && (!Path.IsPathRooted(videoFile) || videoFile.Length > 4096 || !MediaFiles.IsVideoFile(videoFile)))
+            throw new InvalidDataException("動画ファイルの参照が不正です。");
+        if (value.VideoFile != null && (value.VideoFolder != null || value.SlideshowFolder != null))
+            throw new InvalidDataException("背景の動画ファイルとフォルダは同時に指定できません。");
         if (value.BackgroundFile is { } file && (file != Path.GetFileName(file) || !file.StartsWith("background-", StringComparison.Ordinal) || !file.EndsWith(".png", StringComparison.Ordinal)))
             throw new InvalidDataException("背景画像の参照が不正です。");
     }
@@ -69,7 +73,9 @@ public sealed class AppearanceStore
         {
             BackgroundFile = name,
             SlideshowFolder = null,
-            VideoFolder = null
+            VideoFolder = null,
+            VideoFile = null,
+            ShowBackgroundImages = true
         });
     }
 }

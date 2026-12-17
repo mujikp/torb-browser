@@ -49,7 +49,7 @@ public static class PageParser
                 spans.Add(spans[^1] with
                 {
                     Text = "\n",
-                    Link = null
+                    Link = null, Media = null
                 });
             lastSpace = true;
         }
@@ -65,6 +65,12 @@ public static class PageParser
             if (node is not IElement el)
                 return;
             var tag = el.LocalName;
+            if (!el.HasAttribute("hidden") && el.GetAttribute("aria-hidden") != "true" && tag is "img" or "video")
+            {
+                if (spans.Count < 50000 && spans.Count(span => span.Media != null) < 64 && HtmlMediaReferences.Read(el, doc.BaseUri) is { } media)
+                    spans.Add(style with { Text = "", Media = media });
+                return;
+            }
             if (tag is "script" or "style" or "template" or "svg" or "math" or "iframe" or "object" or "embed" or "canvas" or "audio" or "video" or "img" or "source" or "input" or "button" or "select" or "textarea" ||
                 el.HasAttribute("hidden") || el.GetAttribute("aria-hidden") == "true")
                 return;
@@ -122,12 +128,15 @@ public static class PageParser
             if (block)
                 Break();
         }
+        var siteName = doc.QuerySelector("meta[property='og:site_name']")?.GetAttribute("content") ?? doc.QuerySelector("meta[name='application-name']")?.GetAttribute("content") ?? new Uri(url).IdnHost;
+        siteName = string.Join(" ", siteName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (siteName.Length > 200) siteName = siteName[..200];
         var selected = selector == null ? doc.Body : doc.QuerySelector(selector);
         if (selected == null && selector != null)
-            return new(url, doc.Title?.Trim() ?? "", [], siteBackground, bodyStyle, BlockedHttpResources: insecure.Count, SourceHtml: html, SelectedSelector: selector, SectionNotice: "指定したタグが見つかりません。タグ目次から選び直してください。", HttpReferencesApproved: allowHttpReferences);
+            return new(url, doc.Title?.Trim() ?? "", [], siteBackground, bodyStyle, BlockedHttpResources: insecure.Count, SourceHtml: html, SelectedSelector: selector, SectionNotice: "指定したタグが見つかりません。タグ目次から選び直してください。", HttpReferencesApproved: allowHttpReferences, SiteName: siteName, SelectedLabel: selector == null ? "ページ全体" : selected == null ? "指定した範囲が見つかりません" : PageSections.DescribeElement(selected));
         if (selected is { } body)
             Walk(body, new(""), false, 0);
-        return new(url, doc.Title?.Trim() ?? "", spans, siteBackground, bodyStyle, BlockedHttpResources: insecure.Count, SourceHtml: html, SelectedSelector: selector, HttpReferencesApproved: allowHttpReferences);
+        return new(url, doc.Title?.Trim() ?? "", spans, siteBackground, bodyStyle, BlockedHttpResources: insecure.Count, SourceHtml: html, SelectedSelector: selector, HttpReferencesApproved: allowHttpReferences, SiteName: siteName, SelectedLabel: selector == null ? "ページ全体" : selected == null ? "指定した範囲が見つかりません" : PageSections.DescribeElement(selected));
     }
     internal static decimal CssPixels(string value, decimal fallback)
     {

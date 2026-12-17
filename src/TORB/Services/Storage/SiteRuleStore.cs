@@ -33,6 +33,7 @@ public sealed class SiteRuleStore
         if (item == null || string.IsNullOrWhiteSpace(item.Domain) || string.IsNullOrWhiteSpace(item.Selector)) throw new InvalidDataException("タグ指定が不正です。");
         if (item.Domain.Length > 253 || !UrlPolicy.Allowed(new Uri("https://" + item.Domain + "/")) || item.Domain != new Uri("https://" + item.Domain + "/").IdnHost || string.IsNullOrWhiteSpace(item.Selector) || item.Selector.Length > 4096)
             throw new InvalidDataException("タグ指定が不正です。");
+        if ((item.SiteName?.Length ?? 0) > 200 || (item.TargetLabel?.Length ?? 0) > 300) throw new InvalidDataException("サイト名または範囲名が長すぎます。");
         using var doc = new HtmlParser().ParseDocument("<body></body>");
         try
         {
@@ -40,9 +41,9 @@ public sealed class SiteRuleStore
         }
         catch { throw new InvalidDataException("タグ指定を読み込めません。"); }
     }
-    public void Save(Uri uri, string selector)
+    public void Save(Uri uri, string selector, string? siteName = null, string? targetLabel = null)
     {
-        var rule = new SiteRule(uri.IdnHost, selector);
+        var rule = new SiteRule(uri.IdnHost, selector, siteName, targetLabel);
         Validate(rule);
         Write(Items.Where(x => x.Domain != rule.Domain).Append(rule).ToArray());
     }

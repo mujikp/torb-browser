@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace TORB;
 
 // RichEdit lays out the glyphs AND supplies EN_LINK for that exact layout.
-internal sealed class LinkReader : RichTextBox
+internal sealed partial class LinkReader : RichTextBox
 {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowStyle(IntPtr window, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowStyle(IntPtr window, int index, int value);
@@ -14,10 +14,12 @@ internal sealed class LinkReader : RichTextBox
         LinkActivated = null;
         LinkHovered = null;
         StopRequested = null;
+        ViewportChanged = null;
     }
     internal void StopBackdrop()
     {
         BackgroundPainter = null;
+        DisposeGlyphBuffers();
         if (IsHandleCreated && transparentBackdrop)
             SetWindowStyle(Handle, -20, GetWindowStyle(Handle, -20) & ~0x20);
         transparentBackdrop = false;
@@ -43,8 +45,10 @@ internal sealed class LinkReader : RichTextBox
         get
         {
             var cp = base.CreateParams;
+            cp.Style |= 0x02000000;
             if (transparentBackdrop)
                 cp.ExStyle |= 0x20;
+
             return cp;
         }
     }
@@ -55,6 +59,9 @@ internal sealed class LinkReader : RichTextBox
     internal event Action<string>? LinkActivated;
     internal event Action<string?>? LinkHovered;
     internal event Action? StopRequested;
+    internal event Action? ViewportChanged;
+    internal int FirstVisibleLine => (int)SendMessage(Handle, 0x00ce, IntPtr.Zero, IntPtr.Zero);
+    internal void ScrollToLine(int line) => SendMessage(Handle, 0x00b6, IntPtr.Zero, (IntPtr)(line - FirstVisibleLine));
     internal LinkRange? PressedLink => pressed;
     internal LinkRange? KeyboardLink => keyboard;
 
@@ -87,6 +94,19 @@ internal sealed class LinkReader : RichTextBox
         SendMessage(Handle, 0x0445, IntPtr.Zero, (IntPtr)(mask | 0x04000000)); // ENM_LINK
         SendMessage(Handle, 0x04cc, (IntPtr)32, (IntPtr)32); // SES_NOFOCUSLINKNOTIFY
     }
+    private bool isUpdatingDocument;
+    internal void BeginDocumentUpdate()
+    {
+        isUpdatingDocument = true;
+        SendMessage(Handle, 0x000b, IntPtr.Zero, IntPtr.Zero);
+    }
+    internal void EndDocumentUpdate()
+    {
+        isUpdatingDocument = false;
+        SendMessage(Handle, 0x000b, (IntPtr)1, IntPtr.Zero);
+        InvalidateGlyphs();
+        ViewportChanged?.Invoke();
+    }
     internal void SetLinks(IReadOnlyList<LinkRange> value)
     {
         links = value;
@@ -117,7 +137,7 @@ internal sealed class LinkReader : RichTextBox
             }
             Select(Math.Min(savedStart, TextLength), Math.Min(savedLength, Math.Max(0, TextLength - savedStart)));
         }
-        finally { Marshal.FreeHGlobal(format); SendMessage(Handle, 0x000b, (IntPtr)1, IntPtr.Zero); Invalidate(); }
+        finally { Marshal.FreeHGlobal(format); if (!isUpdatingDocument) { SendMessage(Handle, 0x000b, (IntPtr)1, IntPtr.Zero); Invalidate(); } }
     }
     private LinkRange? ResolveNative(int start, int end, Point point)
     {
@@ -191,6 +211,12 @@ internal sealed class LinkReader : RichTextBox
     {
         pressed = e.Button == MouseButtons.Left && e.Clicks == 1 ? HitTestLink(e.Location) : null;
         pressedAt = e.Location;
+        if (pressed != null)
+        {
+            Focus();
+            Select(pressed.Start, pressed.Length);
+            InvalidateGlyphs();
+        }
         base.OnMouseDown(e);
     }
     protected override void OnMouseUp(MouseEventArgs e)
@@ -245,16 +271,14 @@ internal sealed class LinkReader : RichTextBox
             }
             if (m.Msg == 0x0f)
             {
-                InvalidateRect(Handle, IntPtr.Zero, false);
-                using (var graphics = Graphics.FromHwnd(Handle))
-                    BackgroundPainter(graphics);
-                base.WndProc(ref m);
+                PaintBufferedWindow();
                 return;
             }
             if (m.Msg == 0x318 && m.WParam != IntPtr.Zero)
             {
-                using var graphics = Graphics.FromHdc(m.WParam);
-                BackgroundPainter(graphics);
+                DrawBufferedFrame(m.WParam);
+                m.Result = IntPtr.Zero;
+                return;
             }
         }
         if (m.Msg == 0x204e && m.LParam != IntPtr.Zero)

@@ -31,3 +31,6 @@ CLAUDE.md
 /Assets/Brand/*
 !/Assets/Brand/TORB-logo-white.png
 !/Assets/Brand/TORB-white.ico
+.wix/
+
+__pycache__/

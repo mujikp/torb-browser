@@ -15,7 +15,7 @@ using System.Security.Cryptography;
 
 namespace TORB;
 
-public sealed class TorWebClient : IDisposable
+public sealed partial class TorWebClient : IDisposable
 {
     public const int MaxBytes = 4 * 1024 * 1024;
     private readonly ConcurrentDictionary<string, HttpClient> clients = new(StringComparer.OrdinalIgnoreCase);
@@ -84,69 +84,70 @@ public sealed class TorWebClient : IDisposable
         return await Task.Run(() => PageParser.Parse(resource.Text, resource.Url), ct).ConfigureAwait(false);
     }
     private sealed record Resource(string Text, string Url, string Media);
-    private async Task<Resource> FetchAsync(Uri uri, CancellationToken ct)
+    private async Task<Resource> FetchAsync(Uri address, CancellationToken ct)
     {
-        for (var redirects = 0; redirects <= 8; redirects++)
+        var fetched = await OpenResponseAsync(address, "text/html, text/plain;q=0.9", ct).ConfigureAwait(false);
+        using var response = fetched.Response;
+        var uri = fetched.Url;
+        var media = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+        if (media is not ("text/html" or "application/xhtml+xml" or "text/plain"))
+            throw new InvalidDataException("許可されたテキスト形式ではありません。");
+        var maxBytes = MaxBytes;
+        if (response.Content.Headers.ContentLength > maxBytes)
+            throw new InvalidDataException("ページの容量が上限を超えています。");
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) != 0)
         {
-            if (!UrlPolicy.Allowed(uri))
-                throw new InvalidDataException("このアドレスへの接続は禁止しています。");
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/plain", 0.9));
-            request.Headers.CacheControl = new()
+            if (buffer.Length + read > maxBytes)
+                throw new InvalidDataException("ページの容量が上限を超えています。");
+            buffer.Write(chunk, 0, read);
+        }
+        var bytes = buffer.ToArray();
+        var encoding = Encoding.UTF8;
+        var charset = response.Content.Headers.ContentType?.CharSet?.Trim('"', '\'');
+        if (string.IsNullOrWhiteSpace(charset))
+        {
+            var prefix = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
+            var match = System.Text.RegularExpressions.Regex.Match(prefix, "charset\\s*=\\s*[\"']?([a-zA-Z0-9_-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+            if (match.Success)
+                charset = match.Groups[1].Value;
+        }
+        if (!string.IsNullOrWhiteSpace(charset))
+            try
             {
-                NoCache = true,
-                NoStore = true
-            };
-            // Never copy site-provided request headers, Cookie, Origin or Referer.
-            using var response = await ClientFor(uri).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+                encoding = Encoding.GetEncoding(charset);
+            }
+            catch (ArgumentException) { }
+        using var reader = new StreamReader(new MemoryStream(bytes), encoding, detectEncodingFromByteOrderMarks: true);
+        var text = await reader.ReadToEndAsync(ct);
+        return new(text, uri.AbsoluteUri, media!);
+    }
+    private async Task<(HttpResponseMessage Response, Uri Url)> OpenResponseAsync(Uri uri, string accept, CancellationToken ct)
+    {
+        for (int redirects = 0; redirects <= 8; redirects++)
+        {
+            if (!UrlPolicy.Allowed(uri)) throw new InvalidDataException("このアドレスへの接続は禁止しています。");
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Accept.ParseAdd(accept);
+            request.Headers.CacheControl = new() { NoCache = true, NoStore = true };
+            var response = await ClientFor(uri).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and <= 399 && response.Headers.Location is { } next)
             {
                 var target = next.IsAbsoluteUri ? next : new Uri(uri, next);
-                if (uri.Scheme == "https" && target.Scheme != "https")
-                    throw new InvalidDataException("HTTPSから暗号化されていない接続への転送を拒否しました。");
-                uri = target;
-                continue;
+                response.Dispose();
+                if (target.Scheme != "https") throw new InvalidDataException("HTTPSから暗号化されていない接続への転送を拒否しました。");
+                uri = target; continue;
             }
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentDisposition is { } cd &&
-                (cd.DispositionType.Equals("attachment", StringComparison.OrdinalIgnoreCase) || cd.FileName != null || cd.FileNameStar != null))
-                throw new InvalidDataException("ファイルのダウンロードは禁止しています。");
-            var media = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
-            if (media is not ("text/html" or "application/xhtml+xml" or "text/plain"))
-                throw new InvalidDataException("許可されたテキスト形式ではありません。");
-            var maxBytes = MaxBytes;
-            if (response.Content.Headers.ContentLength > maxBytes)
-                throw new InvalidDataException("ページの容量が上限を超えています。");
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[8192];
-            int read;
-            while ((read = await stream.ReadAsync(chunk, ct)) != 0)
+            try
             {
-                if (buffer.Length + read > maxBytes)
-                    throw new InvalidDataException("ページの容量が上限を超えています。");
-                buffer.Write(chunk, 0, read);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentDisposition is { } disposition && (disposition.DispositionType.Equals("attachment", StringComparison.OrdinalIgnoreCase) || disposition.FileName != null || disposition.FileNameStar != null)) throw new InvalidDataException("添付ファイルのダウンロードは禁止しています。");
+                return (response, uri);
             }
-            var bytes = buffer.ToArray();
-            var encoding = Encoding.UTF8;
-            var charset = response.Content.Headers.ContentType?.CharSet?.Trim('"', '\'');
-            if (string.IsNullOrWhiteSpace(charset))
-            {
-                var prefix = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
-                var match = System.Text.RegularExpressions.Regex.Match(prefix, "charset\\s*=\\s*[\"']?([a-zA-Z0-9_-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
-                if (match.Success)
-                    charset = match.Groups[1].Value;
-            }
-            if (!string.IsNullOrWhiteSpace(charset))
-                try
-                {
-                    encoding = Encoding.GetEncoding(charset);
-                }
-                catch (ArgumentException) { }
-            using var reader = new StreamReader(new MemoryStream(bytes), encoding, detectEncodingFromByteOrderMarks: true);
-            var text = await reader.ReadToEndAsync(ct);
-            return new(text, uri.AbsoluteUri, media!);
+            catch { response.Dispose(); throw; }
         }
         throw new InvalidDataException("転送回数が上限を超えました。");
     }
