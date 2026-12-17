@@ -23,9 +23,14 @@ internal static class InstallerUiTests
     }
     internal static void Run()
     {
-        GuardNoInstalledProduct();
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
         string package = Path.GetFullPath(Path.Combine(root, "artifacts/windows/TORB-0.2.2-win-x64.msi"));
+        var isolated = Environment.GetEnvironmentVariable("TORB_VERIFICATION_PACKAGE");
+        if (!string.IsNullOrEmpty(isolated)) package = Path.GetFullPath(isolated);
+        var identity = ReadPackageIdentity(package);
+        if (!string.IsNullOrEmpty(isolated) && (!package.StartsWith(Path.Combine(root, "Verification") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !identity.Name.StartsWith("TORB Verification ", StringComparison.Ordinal) || identity.Upgrade.Equals("{C436AE1C-F5DB-451C-A8FA-944B3649EAA8}", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Verification package identity is not isolated");
+        GuardNoInstalledProduct(identity.Name);
         string install = Path.GetFullPath(Path.Combine(root, "Verification/msi-ui-install-0.2.2"));
         string fixtureFile = Path.GetFullPath(Path.Combine(root, "Verification/setup-close-fixtures/torb/TORB.exe"));
         string marker = Path.GetFullPath(Path.Combine(root, "Verification/installer-ui-normal-close.txt"));
@@ -108,7 +113,7 @@ internal static class InstallerUiTests
             }
             if (File.Exists(Path.Combine(install, "TORB.exe")))
             {
-                using var remove = Start("msiexec.exe", "/x", package, "/qn", "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-uninstall.log"));
+                using var remove = Start("msiexec.exe", "/x", identity.Product, "/qn", "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-uninstall.log"));
                 if (!remove.WaitForExit(30000) || remove.ExitCode != 0)
                     throw new Exception("UI verification product uninstall failed");
             }
@@ -188,7 +193,25 @@ internal static class InstallerUiTests
             start.ArgumentList.Add(argument);
         return Process.Start(start)!;
     }
-    private static void GuardNoInstalledProduct()
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] private static extern uint MsiOpenPackageEx(string file, uint flags, out uint package);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] private static extern uint MsiGetProperty(uint package, string name, StringBuilder value, ref uint size);
+    [DllImport("msi.dll")] private static extern uint MsiCloseHandle(uint handle);
+    private static (string Name, string Product, string Upgrade) ReadPackageIdentity(string file)
+    {
+        if (MsiOpenPackageEx(file, 1, out var package) != 0) throw new InvalidDataException("Cannot read verification package");
+        try
+        {
+            string Read(string name)
+            {
+                uint size = 1024; var value = new StringBuilder((int)size);
+                if (MsiGetProperty(package, name, value, ref size) != 0) throw new InvalidDataException("Cannot read installer identity");
+                return value.ToString();
+            }
+            return (Read("ProductName"), Read("ProductCode"), Read("UpgradeCode"));
+        }
+        finally { MsiCloseHandle(package); }
+    }
+    private static void GuardNoInstalledProduct(string productName)
     {
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
             foreach (var path in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
@@ -199,7 +222,7 @@ internal static class InstallerUiTests
                 foreach (var name in uninstall.GetSubKeyNames())
                 {
                     using var item = uninstall.OpenSubKey(name);
-                    if (item?.GetValue("DisplayName") as string == "TORB")
+                    if (item?.GetValue("DisplayName") as string == productName)
                         throw new InvalidOperationException("An existing TORB installation must not be changed by this verification");
                 }
             }
