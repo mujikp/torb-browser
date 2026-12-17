@@ -5,7 +5,10 @@
 #include <vector>
 #include <string>
 #include <stdexcept>
+#include <thread>
+#include <exception>
 #include "TorbWindow.h"
+#include "SetupDesktop.h"
 
 static constexpr DWORD CLOSE_TIMEOUT_MS = 20000;
 static std::vector<BYTE> ReadTokenUser(HANDLE token) {
@@ -62,10 +65,11 @@ static BOOL CALLBACK CollectTorbWindow(HWND window, LPARAM state) {
     else CloseHandle(process);
     return TRUE;
 }
-static std::vector<TorbWindow> FindTorbWindows() {
+static std::vector<TorbWindow> FindTorbWindows(MSIHANDLE install) {
     std::vector<TorbWindow> targets;
-    // EnumWindows is restricted to this installer's desktop; other desktops and users remain untouched.
-    if (!EnumWindows(CollectTorbWindow, reinterpret_cast<LPARAM>(&targets))) throw std::runtime_error("Cannot inspect TORB windows");
+    SetupDesktop desktop(install);
+    // MSI DLL actions run remotely; enumerate the initiating client desktop, never the service host desktop.
+    if (!EnumDesktopWindows(desktop.handle, CollectTorbWindow, reinterpret_cast<LPARAM>(&targets))) throw std::runtime_error("Cannot inspect TORB windows");
     return targets;
 }
 static int Prompt(MSIHANDLE install, const wchar_t* message, UINT buttons) {
@@ -77,8 +81,30 @@ static bool HasRunningTargets(const std::vector<TorbWindow>& targets) {
     for (const auto& target : targets) if (WaitForSingleObject(target.process, 0) == WAIT_TIMEOUT) return true;
     return false;
 }
+static void RequestTorbClose(HDESK desktop, const std::vector<TorbWindow>& targets) {
+    std::exception_ptr failure;
+    std::thread sender([&] {
+        try {
+            // A remote MSI host cannot send window messages using another desktop's handles.
+            if (!SetThreadDesktop(desktop)) throw std::runtime_error("Cannot attach close thread to setup desktop");
+            for (const auto& target : targets) {
+                if (WaitForSingleObject(target.process, 0) != WAIT_TIMEOUT) continue;
+                DWORD owner = 0; GetWindowThreadProcessId(target.window, &owner);
+                if (owner == GetProcessId(target.process) && !PostMessage(target.window, WM_CLOSE, 0, 0)) throw std::runtime_error("Cannot request normal TORB close");
+            }
+        } catch (...) { failure = std::current_exception(); }
+    });
+    sender.join();
+    if (failure) std::rethrow_exception(failure);
+}
+static void Log(MSIHANDLE install, const wchar_t* message) {
+    PMSIHANDLE record = MsiCreateRecord(0); MsiRecordSetString(record, 0, message);
+    MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+}
 static UINT CloseTorb(MSIHANDLE install) {
-    auto targets = FindTorbWindows();
+    Log(install, L"TORB setup: inspecting client desktop");
+    auto targets = FindTorbWindows(install);
+    Log(install, L"TORB setup: inspected target windows");
     if (targets.empty()) return ERROR_SUCCESS;
     wchar_t level[16]; DWORD size = ARRAYSIZE(level);
     MsiGetProperty(install, L"UILevel", level, &size);
@@ -86,16 +112,12 @@ static UINT CloseTorb(MSIHANDLE install) {
     wchar_t removal[16]; DWORD removalSize = ARRAYSIZE(removal);
     MsiGetProperty(install, L"REMOVE", removal, &removalSize);
     const wchar_t* question = removal[0] ? L"TORBが起動中です。終了してアンインストールしてよろしいですか？\n「いいえ」で中止します。" : L"TORBが起動中です。\nTORBを終了して更新してよろしいですか？\n更新完了後にTORBを起動します。\n表示中のページは再起動後に復元しません。\n\n「いいえ」で更新を中止します。";
+    Log(install, L"TORB setup: requesting close consent");
     int permission = Prompt(install, question, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
     if (permission != IDYES) return ERROR_INSTALL_USEREXIT;
     do {
-        for (const auto& target : targets) {
-            if (WaitForSingleObject(target.process, 0) != WAIT_TIMEOUT) continue;
-            DWORD owner = 0; GetWindowThreadProcessId(target.window, &owner);
-            if (owner != GetProcessId(target.process)) continue;
-            DWORD_PTR result = 0;
-            SendMessageTimeout(target.window, WM_CLOSE, 0, 0, SMTO_ABORTIFHUNG, 3000, &result);
-        }
+        SetupDesktop desktop(install);
+        RequestTorbClose(desktop.handle, targets);
         ULONGLONG deadline = GetTickCount64() + CLOSE_TIMEOUT_MS;
         while (HasRunningTargets(targets) && GetTickCount64() < deadline) Sleep(100);
         if (!HasRunningTargets(targets)) return ERROR_SUCCESS;
@@ -104,10 +126,29 @@ static UINT CloseTorb(MSIHANDLE install) {
 }
 extern "C" __declspec(dllexport) UINT __stdcall CloseTorbForUpdate(MSIHANDLE install) {
     try { return CloseTorb(install); }
-    catch (...) {
+    catch (const std::exception& error) {
+        PMSIHANDLE detail = MsiCreateRecord(0);
+        std::string reason = std::string("TORB setup: ") + error.what() + "; Win32=" + std::to_string(GetLastError());
+        MsiRecordSetStringA(detail, 0, reason.c_str()); MsiProcessMessage(install, INSTALLMESSAGE_INFO, detail);
         PMSIHANDLE record = MsiCreateRecord(0);
         MsiRecordSetString(record, 0, L"TORBの終了状態を安全に確認できないため、セットアップを中止しました。");
         MsiProcessMessage(install, INSTALLMESSAGE_ERROR, record);
         return ERROR_INSTALL_FAILURE;
     }
+}
+
+extern "C" __declspec(dllexport) UINT __stdcall LaunchUpdatedTorb(MSIHANDLE install) {
+    try {
+        wchar_t folder[32768] = {}; DWORD size = ARRAYSIZE(folder);
+        if (MsiGetProperty(install, L"INSTALLFOLDER", folder, &size) != ERROR_SUCCESS || !folder[0]) return ERROR_INSTALL_FAILURE;
+        std::wstring executable = std::wstring(folder) + L"TORB.exe";
+        if (!IsTorbProduct(executable)) return ERROR_INSTALL_FAILURE;
+        SetupDesktop clientDesktop(install);
+        std::wstring desktop = clientDesktop.FullName();
+        STARTUPINFO startup = {}; startup.cb = sizeof(startup); startup.lpDesktop = desktop.data();
+        PROCESS_INFORMATION process = {};
+        if (!CreateProcess(executable.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, folder, &startup, &process)) return ERROR_INSTALL_FAILURE;
+        CloseHandle(process.hThread); CloseHandle(process.hProcess);
+        return ERROR_SUCCESS;
+    } catch (...) { return ERROR_INSTALL_FAILURE; }
 }

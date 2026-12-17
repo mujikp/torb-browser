@@ -13,6 +13,6 @@ if(-not(Test-Path -LiteralPath $wix)){dotnet tool install wix --tool-path (Join-
 $script=Join-Path $PSScriptRoot 'Generate-Wix.py'
 & python $script $Payload $PSScriptRoot
 if($LASTEXITCODE){throw 'WiX source generation failed'}
-& $wix build (Join-Path $PSScriptRoot 'TORB.generated.wxs') -arch x64 -o $Output
+& $wix build (Join-Path $PSScriptRoot 'TORB.generated.wxs') -arch x64 -dcl low -cc (Join-Path $root "BuildTools/cab-cache") -o $Output
 if($LASTEXITCODE){throw 'Installer build failed'}
 Get-FileHash -LiteralPath $Output -Algorithm SHA256

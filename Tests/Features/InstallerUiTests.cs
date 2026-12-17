@@ -13,6 +13,7 @@ internal static class InstallerUiTests
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr window, int id);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
     private static int passed;
     private static void Check(bool valid, string label)
     {
@@ -26,12 +27,13 @@ internal static class InstallerUiTests
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
         string package = Path.GetFullPath(Path.Combine(root, "artifacts/windows/TORB-0.2.2-win-x64.msi"));
         var isolated = Environment.GetEnvironmentVariable("TORB_VERIFICATION_PACKAGE");
-        if (!string.IsNullOrEmpty(isolated)) package = Path.GetFullPath(isolated);
+        if (!string.IsNullOrEmpty(isolated))
+            package = Path.GetFullPath(isolated);
         var identity = ReadPackageIdentity(package);
         if (!string.IsNullOrEmpty(isolated) && (!package.StartsWith(Path.Combine(root, "Verification") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !identity.Name.StartsWith("TORB Verification ", StringComparison.Ordinal) || identity.Upgrade.Equals("{C436AE1C-F5DB-451C-A8FA-944B3649EAA8}", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Verification package identity is not isolated");
         GuardNoInstalledProduct(identity.Name);
-        string install = Path.GetFullPath(Path.Combine(root, "Verification/msi-ui-install-0.2.2"));
+        string install = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", identity.Name);
         string fixtureFile = Path.GetFullPath(Path.Combine(root, "Verification/setup-close-fixtures/torb/TORB.exe"));
         string marker = Path.GetFullPath(Path.Combine(root, "Verification/installer-ui-normal-close.txt"));
         File.Delete(marker);
@@ -42,21 +44,21 @@ internal static class InstallerUiTests
         try
         {
             Wait(() => fixture.MainWindowHandle != IntPtr.Zero, "synthetic running TORB window is ready");
-            var cancel = Start("msiexec.exe", "/i", package, "INSTALLFOLDER=" + install, "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-decline.log"));
+            var cancel = Start("msiexec.exe", "/i", package, "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-decline.log"));
             installers.Add(cancel);
             {
                 ChooseOptions(cancel.Id, false);
-                var no = WaitWindow(cancel.Id, window => GetDlgItem(window, 7) != IntPtr.Zero);
-                PostMessage(GetDlgItem(no, 7), 0x00f5, IntPtr.Zero, IntPtr.Zero);
+                var no = WaitWindow(cancel.Id, window => ConsentButton(window, false) != IntPtr.Zero);
+                ClickConsent(no, false);
                 Wait(() => cancel.HasExited, "declined installer exits");
                 Check(cancel.ExitCode == 1602 && !fixture.HasExited && !File.Exists(Path.Combine(install, "TORB.exe")), "real MSI decline keeps TORB running and writes no application files");
             }
-            var accept = Start("msiexec.exe", "/i", package, "INSTALLFOLDER=" + install, "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-accept.log"));
+            var accept = Start("msiexec.exe", "/i", package, "REBOOT=ReallySuppress", "/l*v", Path.Combine(root, "Verification/msi-ui-accept.log"));
             installers.Add(accept);
             {
                 ChooseOptions(accept.Id, true);
-                var yes = WaitWindow(accept.Id, window => GetDlgItem(window, 6) != IntPtr.Zero && GetDlgItem(window, 7) != IntPtr.Zero);
-                PostMessage(GetDlgItem(yes, 6), 0x00f5, IntPtr.Zero, IntPtr.Zero);
+                var yes = WaitWindow(accept.Id, window => ConsentButton(window, true) != IntPtr.Zero && ConsentButton(window, false) != IntPtr.Zero);
+                ClickConsent(yes, true);
                 Wait(() => fixture.HasExited, "approved MSI normally closes its running TORB before update");
                 Check(File.ReadAllText(marker) == "closed normally", "real MSI uses normal close without terminating process");
                 var finish = WaitWindow(accept.Id, window => FindButton(window, "完了") != IntPtr.Zero);
@@ -130,11 +132,11 @@ internal static class InstallerUiTests
             GetWindowThreadProcessId(window, out var owner);
             if (owner != process.Id)
                 return true;
-            var no = GetDlgItem(window, 7);
+            var no = ConsentButton(window, false);
             var finish = FindButton(window, "完了");
             var cancel = FindButton(window, "キャンセル");
             if (no != IntPtr.Zero)
-                PostMessage(no, 0x00f5, IntPtr.Zero, IntPtr.Zero);
+                ClickConsent(window, false);
             else if (finish != IntPtr.Zero)
                 PostMessage(finish, 0x00f5, IntPtr.Zero, IntPtr.Zero);
             else if (cancel != IntPtr.Zero)
@@ -145,6 +147,17 @@ internal static class InstallerUiTests
         }, IntPtr.Zero);
         if (!process.WaitForExit(10000))
             throw new Exception("Installer verification remains pending: PID " + process.Id);
+    }
+    private static void ClickConsent(IntPtr dialog, bool isYes)
+    {
+        var button = ConsentButton(dialog, isYes);
+        PostMessage(dialog, 0x0111, (IntPtr)GetDlgCtrlID(button), button);
+    }
+    private static IntPtr ConsentButton(IntPtr window, bool isYes)
+    {
+        // Windows Installer uses its own 3001/3002 controls when rendering MsiProcessMessage.
+        var standard = GetDlgItem(window, isYes ? 6 : 7);
+        return standard != IntPtr.Zero ? standard : GetDlgItem(window, isYes ? 3001 : 3002);
     }
     private static bool SamePath(Process process, string expected)
     {
@@ -198,13 +211,16 @@ internal static class InstallerUiTests
     [DllImport("msi.dll")] private static extern uint MsiCloseHandle(uint handle);
     private static (string Name, string Product, string Upgrade) ReadPackageIdentity(string file)
     {
-        if (MsiOpenPackageEx(file, 1, out var package) != 0) throw new InvalidDataException("Cannot read verification package");
+        if (MsiOpenPackageEx(file, 1, out var package) != 0)
+            throw new InvalidDataException("Cannot read verification package");
         try
         {
             string Read(string name)
             {
-                uint size = 1024; var value = new StringBuilder((int)size);
-                if (MsiGetProperty(package, name, value, ref size) != 0) throw new InvalidDataException("Cannot read installer identity");
+                uint size = 1024;
+                var value = new StringBuilder((int)size);
+                if (MsiGetProperty(package, name, value, ref size) != 0)
+                    throw new InvalidDataException("Cannot read installer identity");
                 return value.ToString();
             }
             return (Read("ProductName"), Read("ProductCode"), Read("UpgradeCode"));

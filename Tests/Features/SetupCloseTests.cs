@@ -20,6 +20,8 @@ internal static class SetupCloseTests
     }
     internal static void Run()
     {
+        using var setupHost = new Form { Text = "Synthetic MSI client", ShowInTaskbar = false };
+        setupHost.Show();
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
         string folder = Path.GetFullPath(Path.Combine(root, "Verification/setup-close-fixtures"));
         Directory.CreateDirectory(folder);
@@ -40,6 +42,7 @@ internal static class SetupCloseTests
             if (!File.Exists(installer))
                 installer = Path.Combine(root, "artifacts/windows/TORB-0.2.1-win-x64.msi");
             Check(MsiOpenPackageEx(installer, 1, out package) == 0, "test opens an isolated MSI session without changing installation state");
+            MsiSetProperty(package, "CLIENTPROCESSID", Environment.ProcessId.ToString());
             MsiSetExternalUI(callback, 10, IntPtr.Zero);
             var close = Marshal.GetDelegateForFunctionPointer<CloseAction>(NativeLibrary.GetExport(module, "CloseTorbForUpdate"));
             Check(MsiSetProperty(package, "UILevel", "5") == 0, "interactive setup UI level selected");

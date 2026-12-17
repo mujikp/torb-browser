@@ -86,8 +86,8 @@ internal static class FeatureTests
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = name, Flags = 0x101, Show = 1, Input = GetStdHandle(-10), Output = GetStdHandle(-11), Error = GetStdHandle(-12) };
         foreach (var handle in new[] { startup.Input, startup.Output, startup.Error })
-        if (handle != IntPtr.Zero && handle != (IntPtr)(-1))
-            SetHandleInformation(handle, 1, 1);
+            if (handle != IntPtr.Zero && handle != (IntPtr)(-1))
+                SetHandleInformation(handle, 1, 1);
         ProcessInfo child = default;
         try
         {
@@ -95,7 +95,7 @@ internal static class FeatureTests
             var command = new System.Text.StringBuilder("\"" + exe + "\" " + (childMode ?? (video ? "--video-child" : "--features-child")));
             if (!CreateProcess(exe, command, IntPtr.Zero, IntPtr.Zero, true, 0x08000000, IntPtr.Zero, AppContext.BaseDirectory, ref startup, out child))
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            if (WaitForSingleObject(child.Process, 60000) != 0)
+            if (WaitForSingleObject(child.Process, childMode == "--installer-ui-child" ? 180000u : 60000u) != 0)
             {
                 TerminateProcess(child.Process, 1);
                 WaitForSingleObject(child.Process, 5000);
@@ -177,12 +177,12 @@ internal static class FeatureTests
             }
             catch (HttpReferenceReviewRequiredException) { Check(true, "tag selection cannot hide an unsafe link elsewhere in the page"); }
             foreach (var mode in new[] { "light", "dark", "sepia" })
-            foreach (var baseColor in new[] { Color.White, Color.Black })
-            {
-                var p = ThemePalette.For(mode);
-                var mixed = Color.FromArgb((int)(p.Chrome.R * .7 + baseColor.R * .3), (int)(p.Chrome.G * .7 + baseColor.G * .3), (int)(p.Chrome.B * .7 + baseColor.B * .3));
-                Check(Contrast(p.Text, mixed) >= 4.5, $"menu text contrast >=4.5 over {baseColor.Name} wallpaper in {mode}");
-            }
+                foreach (var baseColor in new[] { Color.White, Color.Black })
+                {
+                    var p = ThemePalette.For(mode);
+                    var mixed = Color.FromArgb((int)(p.Chrome.R * .7 + baseColor.R * .3), (int)(p.Chrome.G * .7 + baseColor.G * .3), (int)(p.Chrome.B * .7 + baseColor.B * .3));
+                    Check(Contrast(p.Text, mixed) >= 4.5, $"menu text contrast >=4.5 over {baseColor.Name} wallpaper in {mode}");
+                }
             var imageFolder = Path.Combine(dir, "images");
             Directory.CreateDirectory(imageFolder);
             for (var i = 0; i < 3; i++)

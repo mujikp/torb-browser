@@ -16,6 +16,6 @@ try {
     $env:PATH=(Join-Path $vc.FullName 'bin\Hostx64\x64')+';'+$env:PATH
     $env:INCLUDE=((Join-Path $vc.FullName 'include'),(Join-Path $sdk.FullName 'um'),(Join-Path $sdk.FullName 'shared'),(Join-Path $sdk.FullName 'ucrt')) -join ';'
     $env:LIB=((Join-Path $vc.FullName 'lib\x64'),(Join-Path $kits ('Lib\'+$sdk.Name+'\um\x64')),(Join-Path $kits ('Lib\'+$sdk.Name+'\ucrt\x64'))) -join ';'
-    & (Join-Path $vc.FullName 'bin\Hostx64\x64\cl.exe') /nologo /LD /MT /O2 /EHsc /utf-8 /W4 /WX /Brepro ('/Fo'+(Join-Path $output 'CloseTorb.obj')) ('/Fe'+(Join-Path $output 'CloseTorb.dll')) (Join-Path $PSScriptRoot 'CloseTorb.cpp') /link msi.lib user32.lib advapi32.lib version.lib ('/IMPLIB:'+(Join-Path $output 'CloseTorb.lib'))
+    & (Join-Path $vc.FullName 'bin\Hostx64\x64\cl.exe') /nologo /LD /MT /std:c++17 /O2 /EHsc /utf-8 /W4 /WX /Brepro ('/Fo'+(Join-Path $output 'CloseTorb.obj')) ('/Fe'+(Join-Path $output 'CloseTorb.dll')) (Join-Path $PSScriptRoot 'CloseTorb.cpp') /link msi.lib user32.lib advapi32.lib version.lib ('/IMPLIB:'+(Join-Path $output 'CloseTorb.lib'))
     if($LASTEXITCODE){throw 'TORB setup close helper build failed'}
 } finally { $env:PATH=$original.PATH; $env:INCLUDE=$original.INCLUDE; $env:LIB=$original.LIB }
