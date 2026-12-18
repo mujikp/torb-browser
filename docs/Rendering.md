@@ -1,29 +1,54 @@
-# 動画背景と本文の合成
+# Rendering and media ownership
 
-## 0.2.3で残った問題
+With CSS OFF, TORB uses a single WinUI visual tree for navigation, page text, menus, settings and the local background. `RichTextBlock` owns native text layout, selection and `Hyperlink` hit testing. `ScrollViewer` scrolls that retained document. `MediaPlayerElement` presents local video in the same visual tree.
 
-動画背景の上にRichEdit本文を合成する際、スクロールごとにWM_SETREDRAWで更新を止め、画面全体の文字を取り直していた。WM_SETREDRAW(FALSE)はWS_VISIBLEを外す。独立した子ウィンドウと親の背景合成に加え、ネイティブのスクロールが画素を直接移動する経路もある。
+The former RichEdit/GDI compositor, glyph masks, screen readback and custom scroll repaint path have been removed. Background frames do not rebuild the document, read text pixels, stream RTF, reopen the media source or run an application frame timer. Image slides use two retained images and a native opacity animation. The hold timer schedules the next slide rather than repainting each frame.
 
-完成後の画面を採取するだけでは、途中フレームの背景ずれ・文字の消失を検出できなかった。旧試験はGetPixelの失敗値CLR_INVALIDを許容していたため、画素を読めていない状態も通過していた。この許容を削除し、実際に表示を所有するCanvasを採取する。回帰テストではスクロール通知中の可視状態と背景画素も確認する。
+## Readability and input
 
-## 0.2.4の方式
+Reading focus applies translucent native text highlights only to text ranges. Background focus removes those underlays. The rest of the page remains transparent unless the user explicitly chooses a page background color. Menu opacity also controls the text underlay opacity.
 
-- ITextDocument::Freeze/UnfreezeでRichEditの更新をまとめる。HWNDは可視のまま維持する。
-- 表示は別の不透明なReaderCanvasで所有し、RichEditの直接画面スクロールはその背後へクリップする。背景・文字の合成が完了したフレームだけを表示する。CanvasはHTTRANSPARENTを返し、マウス・選択・リンク・フォーカスは元のRichEditへ渡す。スクロールバーは覆わない。
-- 中途半端なWM_PAINTは提示せず、スクロール完了後に描画キューへ登録する。連続入力は一回の合成へまとめる。
-- 文字と縁取りを事前乗算アルファのビットマップで保持する。通常の縦スクロールでは画素を移動し、露出部分とクリップ境界だけを作り直す。
-- 背景と文字を一枚のバッファで合成してから提示する。ウィンドウ全体のWS_EX_COMPOSITEDには依存しない。
-- 書式、拡大率、選択、文書、横位置、サイズの変更時はキャッシュを破棄する。文字配置とヒット判定は標準RichEditに委ねる。
+`TextHighlighter.TextRange` counts text characters. `TextPointer.Offset` additionally counts structural element boundaries and must not be substituted for that index. Inline UI containers consume no text characters in a native highlight range. Highlights preserve each text or link color. Their rectangles are calculated by WinUI; they never define pointer hit areas.
 
-これはGDIによる部分更新であり、DirectCompositionのGPU描画へ移行したものではない。OS・GPU・動画・ウィンドウサイズ・負荷により処理時間は変わる。テスト結果は配布物のrelease-manifest.jsonに記録する。
+Font changes, zoom and scrolling use the same layout that handles link activation. There is no font-width estimate, coordinate offset or invisible input window over the text.
 
-## 公式資料
+## State and resource ownership
 
-- [WM_SETREDRAWのWS_VISIBLEへの影響](https://learn.microsoft.com/windows/win32/gdi/wm-setredraw)
-- [WS_EX_COMPOSITEDとスクロール応答の注意点](https://devblogs.microsoft.com/oldnewthing/20171018-00/?p=97245)
-- [ITextDocument::Freeze](https://learn.microsoft.com/windows/win32/api/tom/nf-tom-itextdocument-freeze)
-- [ITextDocument::Unfreeze](https://learn.microsoft.com/windows/win32/api/tom/nf-tom-itextdocument-unfreeze)
-- [Visual layer: GPUでの保持型合成](https://learn.microsoft.com/windows/apps/develop/composition/visual-layer)
-- [Windowless RichEdit](https://learn.microsoft.com/windows/win32/controls/about-windowless-rich-edit-controls)
+Navigation, Tor preparation and media playback have separate state owners. Navigation reaches a terminal state when the captured document is ready; optional images do not keep the main navigation indicator in LOADING. Media loading is reported separately and has a deadline. Stop cancels only the owned current operation.
 
-将来GPU合成を導入する場合も、動画と文字を別々に保持し、同一フレームで合成する。文字配置・リンク判定・DPI・日本語・メディア・アクセシビリティの互換検証が必要であり、単にGPUを有効にすれば解決するという扱いにはしない。
+Each asynchronous operation carries its ownership generation. Late navigation, decoder, connection or playback callbacks cannot overwrite a newer operation. Closing the app cancels owned work and waits for its media and Tor cleanup. It does not terminate other applications or another Tor instance.
+
+A video player retains its source through pause/resume, mute, background focus and normal settings changes. Playback errors expose retry rather than silently leaving a dead player. Native players receive local filenames only. Site video is first downloaded through the selected TORB transport, bounded, validated as self-contained MP4 and placed in an owned temporary directory.
+
+## Startup and distribution
+
+The canonical executable is `src/TORB/TORB.csproj`; shared parsing, transport, persistence and lifecycle code lives in `src/TORB.Core`. `App.xaml` generates the WinUI metadata provider and merges the standard control resources. The custom STA entry point preserves the normal single-instance activation route.
+
+The installer validates the actual published DLL for `IXamlMetadataProvider`, the version and the required app-local runtime/resource files. A build alone does not prove startup. Verification must also launch the real product and check the installed shortcut route after update.
+
+## Verification boundaries
+
+Automated lifecycle and transport checks, native screen observations, installer results and user observations are recorded separately. A static screenshot cannot establish continuous-frame flicker or smoothness. The normal installed app must be checked under the affected background and scrolling conditions before those defects are declared resolved.
+
+## Primary references
+
+- [WinUI RichTextBlock](https://learn.microsoft.com/windows/apps/develop/ui/controls/rich-text-block)
+- [TextRange character indices](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.documents.textrange)
+- [Native highlight tests, including inline UI and hyperlinks](https://github.com/microsoft/microsoft-ui-xaml/blob/main/dxaml/test/native/external/foundation/graphics/rendering/TextHighlighterTests.cpp)
+- [MediaPlayerElement](https://learn.microsoft.com/windows/apps/develop/media-playback/play-audio-and-video-with-mediaplayer)
+- [Windows visual layer](https://learn.microsoft.com/windows/apps/develop/composition/visual-layer)
+- [Programmatic WinUI application metadata requirement](https://github.com/microsoft/microsoft-ui-xaml/issues/7606)
+
+## Standard CSS view
+
+CSS ON uses a retained WebView2 control for actual grid/flex layout, responsive rules and standard hyperlink hit testing. The former typography-only CSS evaluator has been removed. CSS OFF retains the transparent native reading view described above. WinUI WebView2 does not expose the underlying XAML background through its page surface; CSS ON displays the site page background. Chrome, menus and settings continue to use the configured local background.
+
+The engine receives a sanitized in-memory document at a random synthetic HTTPS address. It never navigates directly to site URLs. Link clicks and engine Reload are routed back through BrowserRuntime, which performs the validated fetch using the currently selected direct/Tor transport. Toolbar Reload, F5 and Ctrl+R fetch the displayed URL without adding a history entry. Alt+Left and Alt+Right follow app history.
+
+Engine page scripts, host objects, web messaging, password/autofill, permissions, downloads, frames, form submission and external resource requests are disabled. Inline page JS remains the bounded Jint snapshot operation; it does not execute in WebView2. CSP and request interception reject all resources other than the owned in-memory document and explicitly enabled, decoded page images. A private app-local loopback proxy only rejects requests and never forwards traffic; it is additional containment, without changing system proxy settings.
+
+HTTPS stylesheet files are OFF by default. Settings exposes **Allow HTTPS stylesheet downloads** as an explicit persistent permission. If permitted, only original HTML stylesheet links are fetched through TorWebClient with HTTPS validation, no cookies/context headers, MIME validation, redirect checks and size limits. Imports, remote fonts and CSS resource URLs remain blocked. Unavailable or unapproved files are reported as partial/inline-only CSS rather than silently described as a complete site layout.
+
+The private controller has an owned temporary profile. Closing clears browsing data, closes the view, waits for its browser process exit and removes that profile. Optional page images retain the existing original-document allowlist; JS-created media cannot acquire network access. Page video remains an explicit native-player action. CSS loading has its own bounded terminal status; a render failure exposes the native reading fallback.
+
+Background tests use the production reader and CSS-view sources. An owned test window is never activated or shown. Computed layout, visibility, engine coordinate hit tests and default hyperlink actions are checked after scrolling and zoom changes. These checks do not replace a physical mouse test on the installed app. No screen input, recording controls or system volume are used.

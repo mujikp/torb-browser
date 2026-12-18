@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <Version>0.3.5</Version>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../IconTools/AtomicTextFile.cs" Link="Shared/AtomicTextFile.cs" Condition="Exists('../../../IconTools/AtomicTextFile.cs')" />
+    <Compile Include="../../Shared/AtomicTextFile.cs" Link="Shared/AtomicTextFile.cs" Condition="!Exists('../../../IconTools/AtomicTextFile.cs')" />
+    <InternalsVisibleTo Include="TORB" />
+    <InternalsVisibleTo Include="TORB.Tests" />
+    <PackageReference Include="AngleSharp" Version="1.11.0" />
+    <PackageReference Include="AngleSharp.Css" Version="1.5.0" />
+    <PackageReference Include="AngleSharp.Js" Version="1.3.0" />
+    <PackageReference Include="Jint" Version="4.18.2" />
+    <EmbeddedResource Include="../../Assets/Brand/TORB-logo-white.png" LogicalName="TORB.Brand.Logo.png" />
+    <EmbeddedResource Include="../../Assets/Brand/TORB-white.ico" LogicalName="TORB.Brand.App.ico" />
+  </ItemGroup>
+</Project>

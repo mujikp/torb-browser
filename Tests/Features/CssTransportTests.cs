@@ -1,0 +1,85 @@
+using TORB;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+internal static class CssTransportTests
+{
+    internal static async Task Run()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=fixture.example.com", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, false));
+        var name = new SubjectAlternativeNameBuilder(); name.AddDnsName("fixture.example.com"); request.CertificateExtensions.Add(name.Build());
+        using var issued = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(20));
+        using var certificate = X509CertificateLoader.LoadPkcs12(issued.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.UserKeySet);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
+        var headers = new List<string>();
+        try
+        {
+            var serving = ServeAsync(listener, certificate, headers, deadline.Token);
+            using var transport = new TorWebClient(((IPEndPoint)listener.LocalEndpoint).Port, certificate);
+            var address = new Uri("https://fixture.example.com/site.css");
+            for (int index = 0; index < 5; index++)
+            {
+                if (index is 0 or 4)
+                {
+                    if (!((await transport.GetStylesheetAsync(address, deadline.Token)).Contains("display:grid"))) throw new Exception("CSS body was not fetched through production SOCKS/TLS transport");
+                }
+                else
+                {
+                    bool wasRejected = false;
+                    try { await transport.GetStylesheetAsync(address, deadline.Token); }
+                    catch (InvalidDataException) { wasRejected = true; }
+                    if (!wasRejected) throw new Exception("Unsafe stylesheet response accepted: " + index);
+                }
+            }
+            await serving;
+            if (headers.Count != 5 || headers.Any(header => header.Contains("\r\nCookie:", StringComparison.OrdinalIgnoreCase) || header.Contains("\r\nReferer:", StringComparison.OrdinalIgnoreCase) || header.Contains("\r\nOrigin:", StringComparison.OrdinalIgnoreCase) || !header.Contains("Accept: text/css", StringComparison.OrdinalIgnoreCase))) throw new Exception("CSS transport leaked context headers or used an incorrect media type");
+            Console.WriteLine("PASS production stylesheet fetch traverses actual local SOCKS and TLS without destination DNS");
+            Console.WriteLine("PASS stylesheet transport rejects wrong MIME type, excess length and HTTP redirects");
+            Console.WriteLine("PASS repeated stylesheet responses cannot enable cookies, Referer or Origin");
+            Console.WriteLine("RESULT 3 stylesheet transport checks passed; no external connection or trust-store changes");
+        }
+        finally { deadline.Cancel(); listener.Stop(); }
+    }
+    private static async Task ServeAsync(TcpListener listener, X509Certificate2 certificate, List<string> headers, CancellationToken token)
+    {
+        for (int index = 0; index < 5; index++)
+        {
+            using var client = await listener.AcceptTcpClientAsync(token);
+            var stream = client.GetStream(); var prefix = new byte[2]; await stream.ReadExactlyAsync(prefix, token);
+            var methods = new byte[prefix[1]]; await stream.ReadExactlyAsync(methods, token); await stream.WriteAsync(new byte[] { 5, 0 }, token);
+            var connect = new byte[4]; await stream.ReadExactlyAsync(connect, token);
+            if (connect[3] != 3) throw new Exception("SOCKS destination must stay a domain name");
+            var length = new byte[1]; await stream.ReadExactlyAsync(length, token);
+            var domain = new byte[length[0]]; await stream.ReadExactlyAsync(domain, token); var port = new byte[2]; await stream.ReadExactlyAsync(port, token);
+            if (Encoding.ASCII.GetString(domain) != "fixture.example.com" || port[0] * 256 + port[1] != 443) throw new Exception("Incorrect stylesheet destination");
+            await stream.WriteAsync(new byte[] { 5, 0, 0, 1, 127, 0, 0, 1, 0, 0 }, token);
+            using var tls = new SslStream(stream);
+            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate, EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }, token);
+            var header = new StringBuilder(); var next = new byte[1];
+            while (!header.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+            {
+                await tls.ReadExactlyAsync(next, token); header.Append((char)next[0]);
+                if (header.Length > 8192) throw new Exception("Oversized fixture request");
+            }
+            headers.Add(header.ToString());
+            string body = "main{display:grid}";
+            string response = index switch
+            {
+                1 => "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 0\r\n",
+                2 => "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 3000000\r\n",
+                3 => "HTTP/1.1 302 Found\r\nLocation: http://fixture.example.com/unsafe.css\r\nContent-Length: 0\r\n",
+                _ => "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nSet-Cookie: secret=blocked\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n"
+            };
+            await tls.WriteAsync(Encoding.UTF8.GetBytes(response + "Connection: close\r\n\r\n" + (index is 0 or 4 ? body : "")), token);
+        }
+    }
+}

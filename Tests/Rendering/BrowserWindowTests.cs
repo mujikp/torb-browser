@@ -1,0 +1,53 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using TORB.Desktop;
+namespace TORB.LayoutVerification;
+internal static class BrowserWindowTests
+{
+    internal static async Task<IReadOnlyList<string>> Run()
+    {
+        string directory=Path.Combine(Path.GetTempPath(), "TORB-window-"+Guid.NewGuid().ToString("N"));
+        var checks=new List<string>(); int fetches=0;
+        var runtime=new BrowserRuntime(new BrowserStorage(directory), (uri, token) =>
+        { fetches++; return Task.FromResult(PageParser.Parse("<style>main{display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main>",uri.AbsoluteUri)); });
+        var window=new BrowserWindow(runtime);
+        var root=(Grid)window.Content;
+        IEnumerable<DependencyObject> Walk(DependencyObject node)
+        {
+            yield return node;
+            var children=node switch { Panel panel => panel.Children.Cast<DependencyObject>(), Pivot pivot => pivot.Items.Cast<DependencyObject>(), PivotItem item when item.Content is DependencyObject child => new[]{child}, _ => [] };
+            foreach(var child in children) foreach(var descendant in Walk(child)) yield return descendant;
+        }
+        var all=Walk(root).ToArray();
+        Button Find(string name)=>all.OfType<Button>().First(button=>button.Content as string==name);
+        void Check(bool value,string name) { if(!value)throw new Exception(name);checks.Add(name); }
+        void Invoke(Button button)=>((IInvokeProvider)new ButtonAutomationPeer(button)).Invoke();
+        async Task Until(Func<bool> condition)
+        {
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while(!condition() && watch.Elapsed<TimeSpan.FromSeconds(20))await Task.Delay(20);
+            if(!condition())throw new Exception("production window command/status timeout");
+        }
+        try
+        {
+            var reload=Find("Reload");
+            Check(!reload.IsEnabled && Find("Settings")!=null, "normal main window exposes Reload and Settings; Reload is disabled before a page exists");
+            await runtime.NavigateAsync("https://example.com/page");
+            await Until(()=>reload.IsEnabled);
+            Invoke(reload); await Until(()=>fetches==2 && runtime.Navigation.Snapshot.Phase==OperationPhase.Done);
+            Check(fetches==2 && !runtime.CanGoBack, "actual toolbar Reload invokes the current-URL fetch without appending history");
+            var css=Find("CSS OFF"); Invoke(css);
+            var view=all.OfType<WebView2>().Single();
+            await Until(()=>view.CoreWebView2!=null && runtime.CurrentPage?.IsCssEnabled==true);
+            await Until(()=>all.OfType<TextBlock>().Any(text=>text.Text.StartsWith("DONE") && !text.Text.Contains("CSS LOADING")) && view.Visibility==Visibility.Visible);
+            Check((await view.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.querySelector('main')).display"))=="\"grid\"", "actual Page-tab CSS button reaches the standard engine in the normal main window");
+            Check(css.Content as string=="CSS ON" && all.OfType<TextBlock>().Any(text=>text.Text=="DONE"), "main-window CSS completion clears loading and synchronizes its button state");
+            Invoke(css); await Until(()=>runtime.CurrentPage?.IsCssEnabled==false && view.Visibility==Visibility.Collapsed);
+            Check(css.Content as string=="CSS OFF" && fetches==2, "actual CSS OFF returns to the native reader without another page fetch");
+        }
+        finally { await window.CloseResourcesAsync(); window.Close(); if(Directory.Exists(directory))Directory.Delete(directory,true); }
+        return checks;
+    }
+}

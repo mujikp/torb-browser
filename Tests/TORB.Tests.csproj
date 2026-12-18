@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-  <ItemGroup><Compile Remove="Fixtures/InstallerWindow.cs" /><ProjectReference Include="../src/TORB/TORB.csproj" /></ItemGroup>
-</Project>
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWindowsForms>true</UseWindowsForms><UseWPF>true</UseWPF><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><EnableDefaultCompileItems>false</EnableDefaultCompileItems><DefaultItemExcludes>$(DefaultItemExcludes);Rendering/**</DefaultItemExcludes></PropertyGroup>
+<ItemGroup><Compile Include="Program.cs;State/**/*.cs;Features/PageExecutionTests.cs;Features/CssTransportTests.cs;Diagnostics/PageNetworkProbe.cs"/><ProjectReference Include="../src/TORB.Core/TORB.Core.csproj"/>
+<None Include="../Runtime/**/*" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/></ItemGroup></Project>

@@ -1,0 +1,38 @@
+namespace TORB.Desktop;
+internal sealed partial class BrowserWindow
+{
+    private static readonly IReadOnlyDictionary<string, string> Japanese = new Dictionary<string, string>
+    {
+        ["Reload"] = "再読み込み", ["Allow HTTPS stylesheet downloads"] = "HTTPSのCSSファイル取得を許可する",
+        ["Stop"] = "中止", ["Apply"] = "適用", ["Reset"] = "初期値", ["Reset reading style"] = "読書表示を初期値に戻す", ["Clear page and history"] = "本文と履歴を消去",
+        ["Background focus"] = "背景を優先", ["Page"] = "ページ", ["Background"] = "背景", ["Site"] = "サイト", ["Settings"] = "設定", ["Close"] = "閉じる",
+        ["Go"] = "移動", ["Bookmarks"] = "お気に入り", ["Bookmark this page"] = "このページを登録",
+        ["Read section"] = "読む範囲", ["Code view"] = "コードビュー", ["Reading focus"] = "読書優先を切替",
+        ["Images OFF"] = "画像 OFF", ["Videos OFF"] = "動画 OFF", ["Image"] = "画像", ["Video"] = "動画",
+        ["Play"] = "再生", ["Pause"] = "一時停止", ["Sound"] = "音声", ["Next"] = "次へ", ["Previous"] = "前へ", ["Retry"] = "再試行",
+        ["No playable videos in this folder"] = "このフォルダには再生できる動画がありません", ["Cannot play this video"] = "この動画を再生できません", ["Skipped unavailable videos"] = "再生できずスキップした動画",
+        ["Language"] = "言語", ["Theme"] = "配色", ["Light"] = "明るい", ["Dark"] = "暗い", ["Sepia"] = "セピア",
+        ["Choose image"] = "画像を選ぶ", ["Choose image folder"] = "画像フォルダを選ぶ", ["Choose video"] = "動画を選ぶ", ["Choose video folder"] = "動画フォルダを選ぶ", ["Clear background"] = "背景を解除",
+        ["Playback order"] = "再生順", ["Sequential"] = "順番", ["Random"] = "ランダム", ["Image hold (seconds)"] = "画像の表示秒数", ["Fade (seconds)"] = "フェード秒数", ["Menu opacity (%)"] = "メニュー下地 (%)",
+        ["Font"] = "フォント", ["Font size (pt)"] = "文字サイズ (pt)", ["Letter spacing (pt)"] = "字間 (pt)", ["Line height"] = "行間",
+        ["Domain"] = "ドメイン", ["Section to save"] = "保存する範囲", ["Whole page"] = "ページ全体", ["No element selected"] = "要素の指定なし", ["Select an element first"] = "先に要素を選択してください", ["No page open"] = "ページ未表示",
+        ["Save this section for this domain"] = "この範囲をドメインに保存", ["Remove selected saved section"] = "選択した保存指定を削除",
+        ["Choose an element to read. Save it for this domain in Settings."] = "読む要素を選んでください。ドメインへの保存は設定から行えます。",
+        ["Read selected"] = "選択範囲を読む", ["Cancel"] = "キャンセル", ["Select an HTML opening tag"] = "HTMLの開始タグを選択",
+        ["Review HTTP references"] = "HTTP参照の確認", ["Allow once"] = "今回のみ許可",
+        ["HTTP references were found. These addresses will not be contacted. Allow this captured HTTPS page once?"] = "HTTP参照が見つかりました。参照先には通信しません。取得済みのHTTPS本文を今回のみ表示しますか？",
+        ["HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. HTTPS stylesheets require your permission and use the selected connection. External scripts and JS network access are blocked."] = "HTTPSのみ。HTTP参照のある本文は毎回確認し、HTTP通信は許可後も遮断します。Cookieは送信・保存しません。HTTPSのCSS取得は明示許可した場合だけ選択中の接続を使います。外部JSとJS通信は禁止です。"
+    };
+    private string T(string english) => Appearance.Language == "ja" && Japanese.TryGetValue(english, out var translated) ? translated : english;
+    private void RefreshLanguage()
+    {
+        foreach (var refresh in localize) refresh();
+        stop.Content = T("Stop"); reload.Content = T("Reload");
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(reload, T("Reload") + " (F5 / Ctrl+R)");
+        address.PlaceholderText = Appearance.Language == "ja" ? "HTTPS URL または検索語" : "HTTPS URL or search";
+        if (images != null) images.Content = T("Image") + " " + (Appearance.ShowPageImages ? "ON" : "OFF");
+        if (videos != null) videos.Content = T("Video") + " " + (Appearance.ShowPageVideos ? "ON" : "OFF");
+        RefreshExecutionButtons();
+        RefreshPlayback(); RefreshSite();
+    }
+}

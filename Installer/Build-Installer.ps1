@@ -1,12 +1,14 @@
 param([string]$Payload,[string]$Output)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
+[xml]$project=Get-Content -LiteralPath (Join-Path $root 'src/TORB/TORB.csproj')
+$version=[string]$project.Project.PropertyGroup.Version
 if(-not $Payload){$Payload=Join-Path $root 'artifacts\windows\payload'}
-if(-not $Output){$Output=Join-Path $root 'artifacts\windows\TORB-0.2.4-win-x64.msi'}
+if(-not $Output){$Output=Join-Path $root ("artifacts\windows\TORB-"+$version+"-win-x64.msi")}
 $Payload=[IO.Path]::GetFullPath($Payload)
 $Output=[IO.Path]::GetFullPath($Output)
 if(-not $Payload.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or -not $Output.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Build paths must remain within TORB workspace'}
-if(-not(Test-Path -LiteralPath (Join-Path $Payload 'TORB.exe'))){throw 'Published payload is missing'}
+& (Join-Path $PSScriptRoot 'Validate-Payload.ps1') -Payload $Payload -Version $version
 $wix=Join-Path $root 'BuildTools\wix\wix.exe'
 if(-not(Test-Path -LiteralPath $wix)){dotnet tool install wix --tool-path (Join-Path $root 'BuildTools\wix') --version 4.0.6;if($LASTEXITCODE){throw 'WiX installation failed'}}
 & (Join-Path $PSScriptRoot 'Build-CloseHelper.ps1')

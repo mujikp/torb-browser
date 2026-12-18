@@ -1,7 +1,10 @@
 from pathlib import Path
 import sys, hashlib, uuid
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape, quoteattr
 root=Path(__file__).resolve().parent.parent
+version=ET.parse(root/"src/TORB/TORB.csproj").findtext("PropertyGroup/Version")
+if not version or not all(part.isdigit() for part in version.split(".")): raise ValueError("Invalid product version")
 payload=Path(sys.argv[1]).resolve()
 out=Path(sys.argv[2]).resolve()
 if not payload.is_relative_to(root) or not out.is_relative_to(root): raise ValueError('Unexpected build path')
@@ -9,7 +12,7 @@ files=sorted(p for p in payload.rglob('*') if p.is_file())
 if any(p.suffix.lower()=='.pdb' or p.relative_to(payload).parts[0].lower()=='data' or p.name.lower() in {'appearance.json','bookmarks.json','site-rules.json'} for p in files): raise ValueError('Private data or debug symbols in payload')
 ns=uuid.UUID('170c0106-3cf2-45ef-8fae-1d6f2d047412')
 def ident(prefix,value): return prefix+hashlib.sha256(value.encode()).hexdigest()[:24]
-lines=['<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Package Name="TORB" Manufacturer="mujikp" Version="0.2.4" UpgradeCode="C436AE1C-F5DB-451C-A8FA-944B3649EAA8" Scope="perUser" Language="1041" Codepage="932">','<MajorUpgrade DowngradeErrorMessage="新しいTORBが既にインストールされています。"/><MediaTemplate EmbedCab="yes"/>','<Property Id="ARPNOMODIFY" Value="1"/><Property Id="ARPPRODUCTICON" Value="TORBIcon"/>',f'<Icon Id="TORBIcon" SourceFile={quoteattr(str(root/"Assets/Brand/TORB-white.ico"))}/>', '<StandardDirectory Id="LocalAppDataFolder"><Directory Id="TORBPrograms" Name="Programs"><Directory Id="INSTALLFOLDER" Name="TORB"/></Directory></StandardDirectory>','<StandardDirectory Id="ProgramMenuFolder"><Directory Id="TORBMenu" Name="TORB"/></StandardDirectory>']
+lines=[f'<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Package Name="TORB" Manufacturer="mujikp" Version="{version}" UpgradeCode="C436AE1C-F5DB-451C-A8FA-944B3649EAA8" Scope="perUser" Language="1041" Codepage="932">','<MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="新しいTORBが既にインストールされています。"/><MediaTemplate EmbedCab="yes"/>','<Property Id="ARPNOMODIFY" Value="1"/><Property Id="ARPPRODUCTICON" Value="TORBIcon"/>',f'<Icon Id="TORBIcon" SourceFile={quoteattr(str(root/"Assets/Brand/TORB-white.ico"))}/>', '<StandardDirectory Id="LocalAppDataFolder"><Directory Id="TORBPrograms" Name="Programs"><Directory Id="INSTALLFOLDER" Name="TORB"/></Directory></StandardDirectory>','<StandardDirectory Id="ProgramMenuFolder"><Directory Id="TORBMenu" Name="TORB"/></StandardDirectory>']
 lines += [
     f'<Binary Id="CloseTorbHelper" SourceFile={quoteattr(str(root/"Installer/bin/CloseTorb.dll"))}/>',
     '<CustomAction Id="CloseTorbForUpdate" BinaryRef="CloseTorbHelper" DllEntry="CloseTorbForUpdate" Execute="immediate" Return="check"/>',

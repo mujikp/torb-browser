@@ -1,0 +1,139 @@
+using TORB;
+using System.Diagnostics;
+
+internal static class BrowserRuntimeTests
+{
+    private static int passed;
+    private static void Check(bool valid, string name)
+    {
+        if (!valid) throw new Exception(name);
+        Console.WriteLine("PASS " + name); passed++;
+    }
+    private static TextPage Page(string name) => PageParser.Parse($"<title>{name}</title><nav>MENU</nav><main id='content'><p>{name}</p></main>", "https://example.com/" + name);
+    internal static async Task Run()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "TORB-runtime-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await VerifyNavigation(root);
+            await VerifyDeadline(Path.Combine(root, "deadline"));
+            await VerifyReview(Path.Combine(root, "review"));
+            await VerifyExecution(Path.Combine(root, "execution"));
+            await VerifyConnection(Path.Combine(root, "connection"));
+            await VerifyConnectionRace(Path.Combine(root, "connection-race"));
+            Check(!Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Any(file => Path.GetExtension(file) is ".html" or ".htm"), "runtime never stores page HTML");
+            Console.WriteLine($"RESULT {passed} browser runtime integration checks passed");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+    private static async Task VerifyNavigation(string root)
+    {
+        var slow = new TaskCompletionSource<TextPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, token) =>
+        {
+            calls++;
+            return uri.AbsolutePath == "/slow" ? slow.Task : Task.FromResult(Page(uri.AbsolutePath.Trim('/')));
+        });
+        await runtime.ReloadAsync();
+        Check(!runtime.CanReload && calls == 0, "reload before the first page does not start a request");
+        Check(runtime.IsReady && !runtime.IsUsingTor && calls == 0, "startup is direct and does not fetch or force Tor");
+        var older = runtime.NavigateAsync("https://example.com/slow");
+        await runtime.NavigateAsync("https://example.com/new");
+        slow.SetResult(Page("old")); await older;
+        Check(runtime.CurrentPage?.Title == "new" && runtime.Navigation.Snapshot.Phase == OperationPhase.Done, "late page completion cannot overwrite a newer navigation");
+        Check(runtime.CanGoBack == false, "superseded navigation is not added to history");
+        runtime.SelectSection("#content");
+        Check(!string.Concat(runtime.CurrentPage!.Spans.Select(span => span.Text)).Contains("MENU"), "selected DOM section is used by the same runtime document path");
+        Check(runtime.Storage.Sections.Items.Count == 0, "selection alone does not save a site rule");
+        runtime.Storage.Sections.Save(new Uri(runtime.CurrentPage.Url), "#content", "Example", "Article");
+        await runtime.NavigateAsync("https://example.com/next");
+        Check(runtime.CurrentPage?.SelectedSelector == "#content" && runtime.CanGoBack, "explicit saved section applies to the next page on that domain");
+        await runtime.GoBackAsync();
+        Check(runtime.CurrentPage?.Title == "new" && runtime.CanGoForward, "history uses the same validated navigation entry point");
+        int beforeReload = calls; long version = runtime.DocumentVersion;
+        await runtime.ReloadAsync();
+        Check(calls == beforeReload + 1 && runtime.DocumentVersion > version && runtime.CurrentPage?.SelectedSelector == "#content", "reload actually fetches the current HTTPS page and preserves its selected reading section");
+        Check(runtime.CanGoForward && !runtime.CanGoBack, "reload replaces the current history entry without deleting forward history");
+    }
+    private static async Task VerifyDeadline(string root)
+    {
+        var hanging = new TaskCompletionSource<TextPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, token) => uri.AbsolutePath == "/hang" ? hanging.Task : Task.FromResult(Page("stable")),
+            limits: new RuntimeLimits { Navigation = TimeSpan.FromMilliseconds(50) });
+        await runtime.NavigateAsync("https://example.com/stable");
+        long document = runtime.DocumentVersion;
+        var clock = Stopwatch.StartNew();
+        await runtime.NavigateAsync("https://example.com/hang");
+        Check(clock.Elapsed < TimeSpan.FromSeconds(2) && runtime.Navigation.Snapshot.Phase == OperationPhase.TimedOut, "hung provider cannot leave the navigation spinner active");
+        hanging.SetResult(Page("late")); await Task.Delay(10);
+        Check(runtime.CurrentPage?.Title == "stable" && runtime.DocumentVersion == document, "timeout retains the visible page and rejects its late replacement");
+        await runtime.NavigateAsync("http://example.com/");
+        Check(runtime.Navigation.Snapshot.Phase == OperationPhase.Blocked && runtime.CurrentPage?.Title == "stable", "HTTP address fails closed without replacing the page");
+    }
+    private static async Task VerifyReview(string root)
+    {
+        int requests = 0;
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, token) =>
+        {
+            requests++;
+            return Task.FromResult(PageParser.Parse("<title>review</title><a href='http://insecure.example/path'>HTTP support link</a>", uri.AbsoluteUri));
+        });
+        await runtime.NavigateAsync("https://example.com/review");
+        Check(runtime.CurrentPage == null && runtime.Navigation.Snapshot.Phase == OperationPhase.Blocked, "HTTP-reference review is denied by default");
+        runtime.ReviewHttp = (_, _) => Task.FromResult(true);
+        await runtime.NavigateAsync("https://example.com/review");
+        Check(runtime.CurrentPage?.HttpReferencesApproved == true && requests == 2, "one-time approval uses the captured HTTPS body without refetch");
+    }
+    private static async Task VerifyExecution(string root)
+    {
+        int requests = 0;
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, token) =>
+        {
+            requests++;
+            return Task.FromResult(PageParser.Parse("<title>execution</title><p id='reader'>original</p><script>document.getElementById('reader').textContent='inline result';</script>", uri.AbsoluteUri));
+        });
+        await runtime.NavigateAsync("https://example.com/execution");
+        Check(!runtime.Options.IsCssEnabled && !runtime.Options.IsScriptEnabled, "CSS and inline JS permissions start OFF");
+        await runtime.SetExecutionAsync(new(false, true));
+        Check(string.Concat(runtime.CurrentPage!.Spans.Select(span => span.Text)).Contains("inline result"), "restricted inline result enters the rebuilt document runtime");
+        var on = runtime.SetExecutionAsync(new(true, false));
+        var off = runtime.SetExecutionAsync(new(false, false));
+        await Task.WhenAll(on, off);
+        Check(!runtime.Options.IsCssEnabled && !runtime.Options.IsScriptEnabled && !runtime.RequestedOptions.IsScriptEnabled && requests == 1,
+            "rapid option changes preserve the final command without network refetch");
+        Check(string.Concat(runtime.CurrentPage!.Spans.Select(span => span.Text)).Contains("original"), "turning JS OFF restores captured original HTML");
+    }
+    private static async Task VerifyConnection(string root)
+    {
+        int calls = 0;
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, token) => { calls++; return Task.FromResult(Page("direct")); },
+            (_, _) => Task.FromException(new IOException("synthetic Tor failure")));
+        await runtime.SetConnectionAsync(true);
+        await runtime.NavigateAsync("https://example.com/");
+        Check(runtime.IsUsingTor && !runtime.IsReady && calls == 0 && runtime.Connection.Snapshot.Phase == OperationPhase.Error,
+            "Tor preparation failure never falls back to direct navigation");
+        await runtime.SetConnectionAsync(false);
+        await runtime.NavigateAsync("https://example.com/");
+        Check(runtime.IsReady && !runtime.IsUsingTor && calls == 1, "direct access resumes only after explicit connection selection");
+    }
+    private static async Task VerifyConnectionRace(string root)
+    {
+        int preparations = 0;
+        var older = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (_, _) => Task.FromResult(Page("new")),
+            (_, _) => ++preparations == 1 ? older.Task : Task.CompletedTask);
+        var pending = runtime.SetConnectionAsync(true);
+        await runtime.SetConnectionAsync(false);
+        await runtime.SetConnectionAsync(true);
+        older.SetException(new IOException("late connection failure"));
+        await pending;
+        Check(runtime.IsUsingTor && runtime.IsReady && runtime.Connection.Snapshot.Phase == OperationPhase.Done,
+            "superseded Tor preparation cannot overwrite the newer connection");
+        await runtime.NavigateAsync("https://example.com/new");
+        runtime.ClearPage();
+        Check(runtime.CurrentPage == null && !runtime.CanGoBack && !runtime.Options.IsCssEnabled && runtime.Navigation.Snapshot.Phase == OperationPhase.Ready,
+            "clear removes in-memory page, history and execution permissions");
+    }
+}

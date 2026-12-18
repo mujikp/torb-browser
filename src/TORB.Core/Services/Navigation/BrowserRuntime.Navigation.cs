@@ -1,0 +1,86 @@
+namespace TORB;
+
+internal sealed partial class BrowserRuntime
+{
+    internal Task GoBackAsync() => CanGoBack ? NavigateCoreAsync(history[historyIndex - 1], historyIndex - 1) : Task.CompletedTask;
+    internal Task GoForwardAsync() => CanGoForward ? NavigateCoreAsync(history[historyIndex + 1], historyIndex + 1) : Task.CompletedTask;
+    internal Task NavigateAsync(string value) => NavigateCoreAsync(value, null);
+    internal Task ReloadAsync() => CanReload ? NavigateCoreAsync(CurrentPage!.Url, historyIndex, true) : Task.CompletedTask;
+    private async Task NavigateCoreAsync(string value, int? historyTarget, bool preserveSelection = false)
+    {
+        if (!IsReady || isDisposed) return;
+        using var operation = Navigation.Begin(IsUsingTor ? limits.TorNavigation : limits.Navigation, lifetime.Token);
+        string? selectedSelector = preserveSelection ? CurrentPage?.SelectedSelector : null;
+        Uri address;
+        try { address = BrowserInput.Resolve(value); }
+        catch (InvalidDataException) { operation.Finish(OperationPhase.Blocked, "address.blocked"); return; }
+        try
+        {
+            var fetched = await LoadApprovedAsync(address, operation);
+            if (fetched == null) return;
+            var prepared = await PrepareApprovedAsync(fetched, RequestedOptions, operation);
+            if (prepared == null) return;
+            var visible = selectedSelector == null ? PageSections.ApplySaved(prepared, Storage.Sections) : PageSections.Select(prepared, selectedSelector);
+            bool committed = operation.Publish(() =>
+            {
+                preparedPage = prepared;
+                Options = RequestedOptions;
+                CurrentPage = visible;
+                NavigationVersion++;
+                DocumentVersion++;
+                if (historyTarget is { } target) historyIndex = target;
+                else
+                {
+                    history.RemoveRange(historyIndex + 1, history.Count - historyIndex - 1);
+                    history.Add(prepared.Url);
+                    historyIndex = history.Count - 1;
+                }
+            });
+            if (committed) PageChanged?.Invoke();
+        }
+        catch (OperationCanceledException) { operation.Finish(OperationPhase.Stopped); }
+        catch (HttpRequestException error) { operation.Finish(OperationPhase.Error, HasTlsFailure(error) ? "network.tls" : "network.failed"); }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+        { operation.Finish(OperationPhase.Error, "page.invalid"); }
+    }
+    private async Task<TextPage?> LoadApprovedAsync(Uri address, OperationLease operation)
+    {
+        try { return await operation.RunAsync(token => fetch(address, token)); }
+        catch (HttpReferenceReviewRequiredException review)
+        {
+            if (!operation.Review()) return null;
+            if (!await operation.RunAsync(token => ReviewHttp(review, token)))
+            { operation.Finish(OperationPhase.Blocked, "http.declined"); return null; }
+            return await operation.RunAsync(token => Task.Run(review.ApproveCurrentPage, token));
+        }
+    }
+    private async Task<TextPage?> PrepareApprovedAsync(TextPage source, PageExecutionOptions options, OperationLease operation)
+    {
+        try { return await operation.RunAsync(token => Task.Run(() => PageExecution.PrepareAsync(source, options, token), token)); }
+        catch (HttpReferenceReviewRequiredException review)
+        {
+            if (!operation.Review()) return null;
+            if (!await operation.RunAsync(token => ReviewHttp(review, token)))
+            { operation.Finish(OperationPhase.Blocked, "http.declined"); return null; }
+            return await operation.RunAsync(token => Task.Run(() => PageExecution.ApplyReviewed(review.ApproveCurrentPage(), source, options), token));
+        }
+    }
+    private static bool HasTlsFailure(Exception error) => error is System.Security.Authentication.AuthenticationException || error.InnerException is { } inner && HasTlsFailure(inner);
+    internal async Task SetExecutionAsync(PageExecutionOptions options)
+    {
+        if (preparedPage?.SourceHtml == null || isDisposed) return;
+        RequestedOptions = options;
+        using var operation = Navigation.Begin(limits.Presentation, lifetime.Token);
+        try
+        {
+            var prepared = await PrepareApprovedAsync(preparedPage, options, operation);
+            if (prepared == null) return;
+            var visible = PageSections.ApplySaved(prepared, Storage.Sections);
+            bool committed = operation.Publish(() => { Options = options; preparedPage = prepared; CurrentPage = visible; DocumentVersion++; });
+            if (committed) PageChanged?.Invoke();
+        }
+        catch (OperationCanceledException) { operation.Finish(OperationPhase.Stopped); }
+        catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+        { operation.Finish(OperationPhase.Error, "script.failed"); }
+    }
+}

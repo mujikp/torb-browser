@@ -1,0 +1,57 @@
+namespace TORB;
+internal sealed class DocumentMediaSession
+{
+    private readonly TorWebClient transport;
+    private readonly VideoAssetCache videoCache;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly SemaphoreSlim slots = new(2);
+    private readonly List<Task> tasks = [];
+    private readonly object gate = new();
+    private long imageBytes;
+    private Task? closing;
+    internal DocumentMediaSession(TorWebClient transport)
+    { this.transport = transport; videoCache = new(transport); }
+    internal Task<RasterImageData> GetImageAsync(string source, CancellationToken cancellation)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(closing != null, this);
+            var task = LoadImageAsync(source, cancellation);
+            tasks.Add(task);
+            return task;
+        }
+    }
+    private async Task<RasterImageData> LoadImageAsync(string source, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(25));
+        await slots.WaitAsync(deadline.Token).ConfigureAwait(false);
+        try
+        {
+            var bytes = await transport.GetImageBytesAsync(new Uri(source), deadline.Token).ConfigureAwait(false);
+            var image = await Task.Run(() => SafeRasterDecoder.DecodePage(bytes), deadline.Token).ConfigureAwait(false);
+            if (Interlocked.Add(ref imageBytes, image.Png.Length) > 24 * 1024 * 1024)
+                throw new InvalidDataException("Page images exceed the memory budget.");
+            return image;
+        }
+        finally { slots.Release(); }
+    }
+    internal Task<string> GetVideoAsync(string source, CancellationToken cancellation) => videoCache.GetVideoAsync(source, cancellation);
+    internal Task ClearVideosAsync() => videoCache.ClearVideosAsync();
+    internal void Cancel() { lifetime.Cancel(); videoCache.Cancel(); }
+    internal Task CloseAsync()
+    {
+        lock (gate) return closing ??= CloseCoreAsync();
+    }
+    private async Task CloseCoreAsync()
+    {
+        lifetime.Cancel();
+        Task[] pending; lock (gate) pending = tasks.ToArray();
+        try { await Task.WhenAll(pending).ConfigureAwait(false); }
+        catch (Exception error) when (error is OperationCanceledException || pending.Any(task => task.IsFaulted))
+        { ObservedFailures = pending.Count(task => task.IsFaulted); }
+        await videoCache.CloseAsync().ConfigureAwait(false);
+        slots.Dispose(); lifetime.Dispose();
+    }
+    internal int ObservedFailures { get; private set; }
+}
