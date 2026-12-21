@@ -32,6 +32,16 @@ internal static class BrowserWindowTests
         }
         try
         {
+            var chrome = (StackPanel)root.Children[1];
+            var rows = chrome.Children.Cast<FrameworkElement>().ToArray();
+            var address = rows.Single(row => Walk(row).OfType<TextBox>().Any());
+            var pageTab = rows.Single(row => Walk(row).OfType<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>().Any());
+            var bookmark = rows.Single(row => Walk(row).Contains(Find("☆ Bookmark this page")));
+            // Non-activated WinUI windows may leave every layout slot at zero.
+            // Check the actual vertical StackPanel and its direct children, independent of window activation.
+            Check(chrome.Orientation == Orientation.Vertical && rows[0] == address && rows[1] == pageTab && rows[2] == bookmark &&
+                rows.Take(3).All(row => row.Visibility == Visibility.Visible),
+                "toolbar order in the production window: address, page tabs, bookmarks");
             var reload=Find("Reload");
             Check(!reload.IsEnabled && Find("Settings")!=null, "normal main window exposes Reload and Settings; Reload is disabled before a page exists");
             await runtime.NavigateAsync("https://example.com/page");

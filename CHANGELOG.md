@@ -1,5 +1,10 @@
 # Changes
 
+## 0.3.8 (unreleased)
+
+- ページタブをアドレス欄とお気に入りバーの間に移しました。
+- JS ONでもJavaScript無効時の案内が表示される不具合を修正しました。
+
 ## 0.3.7 (unreleased)
 
 - CSS ONで同一ホストのHTTPS CSSを取得します。www.yahoo.co.jp では s.yimg.jp も許可します。JS ONでも元のCSSの順序と適用条件を保持します。

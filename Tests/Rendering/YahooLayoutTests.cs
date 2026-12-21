@@ -24,9 +24,10 @@ internal static class YahooLayoutTests
         var results = new List<object>();
         try
         {
-            foreach (bool js in new[] { false, true })
+            foreach (bool js in new[] { false, true, false })
             {
                 var page = await PageExecution.PrepareAsync(source, new(true, js), timeout.Token);
+                source = page;
                 var showing = view.ShowAsync(page, transport, new());
                 view.View.Measure(new(1366, 768)); view.View.Arrange(new(0, 0, 1366, 768));
                 await showing.WaitAsync(timeout.Token);
@@ -43,10 +44,15 @@ internal static class YahooLayoutTests
                       const sideBySide=!!row;
                       return {rules:[...document.styleSheets].map(s=>s.cssRules.length),width:innerWidth,
                         main:rect(main),display:getComputedStyle(main).display,columns,row,sideBySide,
+                        disabledNotice:document.body.innerText.includes('JavaScriptが無効になっています'),
+                        environmentNotice:document.body.innerText.includes('下記の環境が必要です'),
+                        newsLinks:main.querySelectorAll('a[href*="news.yahoo.co.jp"]').length,
                         links:main.querySelectorAll('a').length,scripts:document.scripts.length};
                     })()
                     """);
                 var layout = JsonSerializer.Deserialize<JsonElement>(info);
+                if (layout.GetProperty("disabledNotice").GetBoolean() == js)
+                    throw new Exception($"Yahoo noscript mismatch JS={js} " + info);
                 if (!view.StylesheetSources.Any(url => url.IdnHost == "s.yimg.jp") ||
                     !layout.GetProperty("sideBySide").GetBoolean() || layout.GetProperty("scripts").GetInt32() != 0)
                     throw new Exception("Yahoo layout failed: " + info + " hosts=" + string.Join(",",view.StylesheetSources.Select(url => url.IdnHost)));

@@ -24,6 +24,8 @@ internal static class InlinePageScript
             throw new InvalidDataException("JSの対象HTMLが大きすぎます。");
         using var originalContext = BrowsingContext.New(Configuration.Default);
         using var inert = await originalContext.OpenAsync(response => response.Address(url).Content(html), cancellation).ConfigureAwait(false);
+        // The inert parser exposes fallback children. They must never supply scripts or media in JS mode.
+        foreach (var fallback in inert.QuerySelectorAll("noscript")) fallback.Remove();
         var scripts = inert.QuerySelectorAll("script").Where(element => !element.HasAttribute("src") && IsClassicScript(element)).Select(element => element.TextContent).ToArray();
         if (scripts.Length > MAX_SCRIPT_COUNT || scripts.Sum(script => script.Length) > MAX_SCRIPT_LENGTH)
             throw new InvalidDataException("ページ内JSの容量・件数上限を超えました。");
@@ -63,7 +65,7 @@ internal static class InlinePageScript
             document.Dispatch(new Event("DOMContentLoaded"));
             document.DefaultView?.Dispatch(new Event("load"));
             budget.Token.ThrowIfCancellationRequested();
-            foreach (var element in document.QuerySelectorAll("script,iframe,object,embed,link,meta[http-equiv=refresh]"))
+            foreach (var element in document.QuerySelectorAll("noscript,script,iframe,object,embed,link,meta[http-equiv=refresh]"))
                 element.Remove();
             foreach (var element in document.QuerySelectorAll("img,video").ToArray())
                 if (!permittedMedia.Contains(HtmlMediaReferences.Read(element, document.BaseUri)))

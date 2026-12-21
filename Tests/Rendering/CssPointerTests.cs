@@ -17,8 +17,14 @@ internal static class CssPointerTests
             int before=count();
             foreach (var point in new[] { (x+width/2,y+height/2), (x+1,y+height/2), (x+width-1,y+height/2), (x+width/2,y+1), (x+width/2,y+height-1) })
             {
-                await ClickAsync(view, point.Item1, point.Item2);
-                if (count()!=++before) throw new Exception("CSS pointer hit does not route exactly once at zoom " + zoom);
+                var hit = await ClickAsync(view, point.Item1, point.Item2);
+                if (hit != "\"target\"") throw new Exception($"Unexpected hit at {point}: {hit}");
+                // NavigationStarting arrives asynchronously after DOM dispatch returns.
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (count() == before && elapsed.Elapsed < TimeSpan.FromSeconds(2)) await Task.Delay(10);
+                if (count() != before + 1)
+                    throw new Exception($"CSS pointer zoom {zoom}, position {point}, expected {before + 1}, received {count()}");
+                before++;
             }
             checks.Add("engine hit test and default click at center, both ends and vertical padding route once after scroll at zoom " + zoom);
             await ClickAsync(view, x+width+4, y+height/2);
@@ -29,10 +35,11 @@ internal static class CssPointerTests
         await core.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
         return checks;
     }
-    private static async Task ClickAsync(CssDocumentView view, double x, double y)
+    private static async Task<string> ClickAsync(CssDocumentView view, double x, double y)
     {
         string point = JsonSerializer.Serialize(new { x, y });
-        await view.InspectAsync("(()=>{let p=" + point + ";let element=document.elementFromPoint(p.x,p.y);element?.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:p.x,clientY:p.y,button:0}));})()");
+        var hit = await view.InspectAsync("(()=>{let p=" + point + ";let element=document.elementFromPoint(p.x,p.y);element?.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:p.x,clientY:p.y,button:0}));return element?.id || [element?.tagName,innerWidth,innerHeight,scrollY,document.querySelector('#target').getBoundingClientRect()]})()");
         await Task.Delay(30);
+        return hit;
     }
 }

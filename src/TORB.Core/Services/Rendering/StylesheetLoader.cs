@@ -19,7 +19,7 @@ internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebCli
     internal async Task<List<(string Css, string? Media)>> LoadAsync(TextPage source, CancellationToken token)
     {
         // Only the captured HTML may select network resources, even after a script replaces the entire head.
-        using var html = new HtmlParser().ParseDocument(source.OriginalSourceHtml ?? source.SourceHtml ?? "");
+        using var html = new HtmlParser(new HtmlParserOptions { IsScripting = source.IsScriptEnabled }).ParseDocument(source.OriginalSourceHtml ?? source.SourceHtml ?? "");
         var origin = Uri.TryCreate(page, html.QuerySelector("base[href]")?.GetAttribute("href"), out var declared) ? declared : page;
         var result = new List<(string, string?)>();
         foreach (var element in html.QuerySelectorAll("style,link[rel][href]"))

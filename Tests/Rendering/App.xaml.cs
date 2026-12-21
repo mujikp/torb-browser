@@ -49,8 +49,8 @@ public sealed partial class App : Application
             }
             checks.AddRange(await ImageNavigationTests.Run());
             Check(network.Requests.IsEmpty, "layout verification sends no external request");
-            checks.AddRange(await CssRenderingTests.Run());
             checks.AddRange(await BrowserWindowTests.Run());
+            checks.AddRange(await CssRenderingTests.Run());
             Write(new { passed = true, baseline, measurements, checks });
         }
         catch (Exception error) { Environment.ExitCode = 1; Write(new { passed = false, error = error.ToString(), checks }); }

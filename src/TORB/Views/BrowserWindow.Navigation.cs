@@ -25,8 +25,8 @@ internal sealed partial class BrowserWindow
         stop.Click += (_, _) => { runtime.Stop(); document?.StopMedia(); cssDocument.Stop(); };
         statusGroup.Children.Add(feedback); statusGroup.Children.Add(stop); statusGroup.Children.Add(pageMediaFeedback); statusGroup.Children.Add(mediaFeedback);
         statusGroup.HorizontalAlignment = HorizontalAlignment.Left;
-        panel.Children.Add(BuildPageBar());
         panel.Children.Add(navigation);
+        panel.Children.Add(BuildPageBar());
         panel.Children.Add(BuildBookmarkBar());
         panel.Children.Add(statusGroup);
         return panel;

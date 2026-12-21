@@ -54,6 +54,23 @@ internal static class PageExecutionTests
         foreach (string method in new[] { "fetch", "XMLHttpRequest", "WebSocket", "Worker", "setTimeout", "setInterval" })
             Check(protectedBody.Contains("blocked-" + method), method + " is unavailable to inline page code");
         Check(!protectedPage.Spans.Any(span => span.Media != null) && !protectedPage.SourceHtml!.Contains("leak?value"), "JS-created media cannot trigger the native page-media downloader");
+        var fallback = PageParser.Parse("""
+            <p id="state">Original</p><noscript><p>Fallback message</p>
+            <style>p{display:none}</style><script>document.body.textContent='Wrong script'</script></noscript>
+            <script>document.getElementById('state').textContent='Executed'</script><p>Browser information</p>
+            """, address);
+        foreach (bool withCss in new[] { false, true })
+        {
+            var active = await PageExecution.PrepareAsync(fallback, new(withCss, true), CancellationToken.None);
+            Check(Body(active).Contains("Executed") && Body(active).Contains("Browser information") &&
+                !Body(active).Contains("Fallback message") && active.ScriptErrors == 0,
+                "JS ON processes the page script without noscript content, CSS " + withCss);
+            Check((await loader.LoadAsync(active, CancellationToken.None)).Count == 0,
+                "JS ON ignores styles inside noscript, CSS " + withCss);
+            var off = await PageExecution.PrepareAsync(active, new(withCss, false), CancellationToken.None);
+            Check(Body(off).Contains("Fallback message") && Body(off).Contains("Original"),
+                "JS OFF restores fallback and original text, CSS " + withCss);
+        }
         var ready = await PageExecution.PrepareAsync(PageParser.Parse("<p id='out'>WAIT</p><script>document.addEventListener('DOMContentLoaded',function(){document.getElementById('out').textContent='READY';});</script>", address), new(false, true), CancellationToken.None);
         Check(Body(ready).Contains("READY"), "bounded DOMContentLoaded handlers produce the readable snapshot");
         var partial = PageParser.Parse("<p id='out'>original</p><script>missingLibrary.start()</script><script>fetch('/deny')</script><script>document.getElementById('out').textContent='after'</script>", address);
