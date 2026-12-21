@@ -18,7 +18,7 @@ internal sealed partial class BrowserRuntime
         {
             var fetched = await LoadApprovedAsync(address, operation);
             if (fetched == null) return;
-            var resources = new PageResources(new Uri(fetched.Url), Storage.Domains);
+            var resources = new PageResources(new Uri(fetched.Url), Storage.Domains) { Runner = ScriptRunner };
             var prepared = await PrepareApprovedAsync(fetched, RequestedOptions, operation, resources);
             if (prepared == null) return;
             var visible = selectedSelector == null ? PageSections.ApplySaved(prepared, Storage.Sections) : PageSections.Select(prepared, selectedSelector);
@@ -73,7 +73,14 @@ internal sealed partial class BrowserRuntime
     private static bool HasTlsFailure(Exception error) => error is System.Security.Authentication.AuthenticationException || error.InnerException is { } inner && HasTlsFailure(inner);
     internal async Task SetExecutionAsync(PageExecutionOptions options, bool refreshScripts = false)
     {
-        if (preparedPage?.SourceHtml == null || isDisposed) return;
+        if (isDisposed || !IsReady) return;
+        if (preparedPage == null && !Navigation.Snapshot.IsBusy)
+        {
+            Options = RequestedOptions = options;
+            NotifyChanged();
+            return;
+        }
+        if (preparedPage?.SourceHtml == null) return;
         RequestedOptions = options;
         var timeout = options.IsScriptEnabled && (!preparedPage.IsScriptEnabled || refreshScripts)
             ? IsUsingTor ? limits.TorNavigation : limits.Navigation : limits.Presentation;

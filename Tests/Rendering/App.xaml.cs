@@ -16,7 +16,7 @@ public sealed partial class App : Application
             {
                 var report = await YahooLayoutTests.Run();
                 if (!report.Passed) Environment.ExitCode = 1;
-                Write(new { passed = report.Passed, layout = report.Layout, error = string.Join(", ", report.Errors) });
+                Write(new { passed = report.Passed, restoredDefaults = true, layout = report.Layout, error = string.Join(", ", report.Errors) });
                 return;
             }
             using var network = new PageNetworkProbe();

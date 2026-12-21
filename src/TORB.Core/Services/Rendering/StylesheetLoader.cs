@@ -23,7 +23,7 @@ internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebCli
         var origin = Uri.TryCreate(page, html.QuerySelector("base[href]")?.GetAttribute("href"), out var declared) ? declared : page;
         if (resources != null)
             foreach (var element in html.QuerySelectorAll("script[src]"))
-                if (Uri.TryCreate(origin, element.GetAttribute("src"), out var script)) resources.Allows(script, "JS");
+                if (!(resources.Runner != null && element.HasAttribute("nomodule")) && Uri.TryCreate(origin, element.GetAttribute("src"), out var script)) resources.Allows(script, "JS");
         var result = new List<(string, string?)>();
         foreach (var element in html.QuerySelectorAll("style,link[rel][href]"))
         {

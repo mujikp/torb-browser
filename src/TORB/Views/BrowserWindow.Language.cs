@@ -6,6 +6,7 @@ internal sealed partial class BrowserWindow
         ["Not permitted"] = "未許可", ["Executed"] = "実行済み", ["Execution failed"] = "実行エラー",
         ["Load failed"] = "取得失敗", ["Loading"] = "読み込み中", ["Not run"] = "未実行",
         ["Size or count limit"] = "容量・件数上限", ["Module unsupported"] = "モジュール非対応",
+        ["Save CSS and JS defaults"] = "CSS・JSの設定を保存", ["Reset CSS and JS defaults"] = "CSS・JSの既定を両方OFFに戻す",
         ["Saved"] = "保存済み", ["This page only"] = "今回のみ", ["Allowed by default"] = "既定で許可",
         ["External files"] = "外部ファイル", ["Default permissions"] = "既定に戻す（未許可なら確認）",
         ["Allow domain"] = "このドメインを許可", ["Block domain"] = "このドメインを拒否",

@@ -5,6 +5,8 @@ public sealed record AppearanceSettings(string Mode = "light", string? Backgroun
     public IReadOnlyDictionary<string, string> ReaderColors { get; init; } = new Dictionary<string, string>();
     public bool PreferTransparentBackground { get; init; } = true;
     public double? PageTransparency { get; init; }
+    public bool DefaultCssEnabled { get; init; }
+    public bool DefaultScriptEnabled { get; init; }
     public bool AllowCssStylesheets { get; init; }
     public string Language { get; init; } = "en";
     public string? ReaderFont { get; init; }

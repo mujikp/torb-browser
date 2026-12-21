@@ -47,6 +47,42 @@ internal static class BrowserWindowTests
             Check(chrome.Orientation == Orientation.Vertical && rows[0] == address && rows[1] == pageTab && rows[2] == bookmark &&
                 rows.Take(3).All(row => row.Visibility == Visibility.Visible),
                 "toolbar order in the production window: address, page tabs, bookmarks");
+            Invoke(Find("CSS OFF")); await Until(() => runtime.Options.IsCssEnabled);
+            Invoke(Find("JS OFF")); await Until(() => runtime.Options.IsScriptEnabled);
+            Invoke(Find("Save CSS and JS defaults"));
+            await Until(() => runtime.Storage.Appearance.Current.DefaultScriptEnabled);
+            await using (var reopened = new BrowserRuntime(new BrowserStorage(directory)))
+            {
+                reopened.AddTab();
+                Check(reopened.Options == new PageExecutionOptions(true, true), "saved CSS and JS choices reopen in a new browser and a new tab");
+            }
+            Invoke(Find("Reset CSS and JS defaults"));
+            await Until(() => !runtime.Storage.Appearance.Current.DefaultScriptEnabled);
+            await using (var reopened = new BrowserRuntime(new BrowserStorage(directory)))
+                Check(reopened.Options == new PageExecutionOptions(), "reset restores CSS and JS OFF after reopening");
+            await runtime.SetExecutionAsync(new(false, false));
+            await Until(() => all.OfType<Button>().Any(button => button.Content as string == "CSS OFF"));
+            var isolated = new PageResources(new Uri("https://example.com/"), runtime.Storage.Domains);
+            const string snapshot = "https://torb.invalid/snapshot";
+            var scriptUrl = new Uri("https://assets.example.com/test.js");
+            var captured = new Dictionary<string, CapturedScript>
+            {
+                [snapshot + "/test.js"] = new("""
+                    document.cookie = "blocked=1";
+                    const paragraph = document.querySelector('p');
+                    paragraph.textContent = document.cookie === '' && typeof cookieStore === 'undefined' && !navigator.sendBeacon('https://external.invalid/')
+                        ? 'cookie-free' : 'unexpected';
+                    fetch("https://external.invalid/").then(() => paragraph.textContent='unexpected', () => paragraph.textContent+='-blocked');
+                    """, scriptUrl)
+            };
+            const string fixture = "<p>before</p><script src='https://torb.invalid/snapshot/test.js'></script>";
+            var rendered = await runtime.ScriptRunner!(snapshot, fixture, captured, isolated, CancellationToken.None);
+            Check(rendered.Errors == 0 && rendered.Html.Contains("cookie-free-blocked") && isolated.ScriptResult(scriptUrl) == "Executed",
+                "isolated renderer executes captured script, blocks fetch and beacon and rejects cookies");
+            captured[snapshot + "/test.js"] = new("throw new Error('deliberate test failure')", scriptUrl);
+            var failed = await runtime.ScriptRunner!(snapshot, fixture, captured, isolated, CancellationToken.None);
+            Check(failed.Errors == 1 && isolated.ScriptResult(scriptUrl) == "Execution failed",
+                "an actual unhandled browser script error fails the corresponding file");
             var reload=Find("Reload");
             Check(!reload.IsEnabled && Find("Settings")!=null, "normal main window exposes Reload and Settings; Reload is disabled before a page exists");
             await runtime.NavigateAsync("https://example.com/page");

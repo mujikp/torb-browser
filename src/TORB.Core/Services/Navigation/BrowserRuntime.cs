@@ -16,6 +16,9 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     private List<string> history => ActiveTab.History;
     private int historyIndex { get => ActiveTab.HistoryIndex; set => ActiveTab.HistoryIndex = value; }
     private TextPage? preparedPage { get => ActiveTab.Prepared; set => ActiveTab.Prepared = value; }
+    private PageExecutionOptions Defaults => new(Storage.Appearance.Current.DefaultCssEnabled, Storage.Appearance.Current.DefaultScriptEnabled);
+    internal void SaveExecutionDefaults(PageExecutionOptions options) =>
+        Storage.Appearance.Save(Storage.Appearance.Current with { DefaultCssEnabled = options.IsCssEnabled, DefaultScriptEnabled = options.IsScriptEnabled });
     internal BrowserStorage Storage { get; }
     internal OperationChannel Navigation { get; } = new();
     internal OperationChannel Connection { get; } = new();
@@ -32,6 +35,7 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     internal long RouteVersion { get; private set; }
     internal CancellationToken Lifetime => lifetime.Token;
     internal TorWebClient CurrentTransport => IsUsingTor ? onion : direct;
+    internal ScriptSnapshotRunner? ScriptRunner { get; set; }
     internal Func<HttpReferenceReviewRequiredException, CancellationToken, Task<bool>> ReviewHttp { get; set; } = (_, _) => Task.FromResult(false);
     internal event Action? Changed;
     internal event Action? PageChanged;
@@ -42,6 +46,7 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     {
         ActiveTab = tabs[0];
         Storage = storage ?? new BrowserStorage();
+        Options = RequestedOptions = Defaults;
         this.fetch = fetch ?? ((uri, token) => CurrentTransport.GetAsync(uri, token));
         this.prepareTor = prepareTor;
         this.limits = limits ?? new RuntimeLimits();

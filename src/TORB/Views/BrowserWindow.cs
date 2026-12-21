@@ -34,6 +34,7 @@ internal sealed partial class BrowserWindow : Window
     internal BrowserWindow(BrowserRuntime runtime)
     {
         this.runtime = runtime;
+        runtime.ScriptRunner = new BrowserScriptRunner(DispatcherQueue).RunAsync;
         cssDocument = new(runtime.NavigateAsync, runtime.ReloadAsync, PlayCssVideoAsync);
         cssDocument.Changed += RefreshCssStatus;
         Title = "TORB";

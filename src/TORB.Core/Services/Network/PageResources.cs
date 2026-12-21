@@ -11,6 +11,7 @@ internal sealed class PageResources(Uri page, DomainPermissionStore saved)
     internal string? ScriptResult(Uri address) => scriptResults.GetValueOrDefault(address);
     internal (long Saved, long Temporary) Version => (saved.Version, changes);
     internal IReadOnlyList<(Uri Address, string Kind)> Files => files.Keys.ToArray();
+    internal ScriptSnapshotRunner? Runner { get; set; }
     internal event Action? Discovered;
     internal HashSet<string> ReviewedHosts { get; } = new(StringComparer.Ordinal);
 

@@ -4,7 +4,7 @@ internal sealed partial class BrowserRuntime
 {
     internal void AddTab()
     {
-        var tab = new BrowserTab();
+        var tab = new BrowserTab { Options = Defaults };
         tabs.Add(tab);
         SwitchTab(tab);
     }
@@ -28,7 +28,7 @@ internal sealed partial class BrowserRuntime
         int index = tabs.IndexOf(tab);
         if (index < 0 || isDisposed) return;
         tabs.RemoveAt(index);
-        if (tabs.Count == 0) tabs.Add(new());
+        if (tabs.Count == 0) tabs.Add(new() { Options = Defaults });
         if (tab == ActiveTab) SwitchTab(tabs[Math.Min(index, tabs.Count - 1)]);
         else PageChanged?.Invoke();
     }

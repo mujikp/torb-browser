@@ -46,7 +46,10 @@ internal sealed partial class BrowserWindow
         var site = Row();
         css = CommandAsync("CSS OFF", ToggleCssAsync);
         script = CommandAsync("JS OFF", ToggleScriptAsync);
-        site.Children.Add(css); site.Children.Add(script); Add("Site", site);
+        site.Children.Add(css); site.Children.Add(script);
+        site.Children.Add(Command("Save CSS and JS defaults", () => Save(() => runtime.SaveExecutionDefaults(runtime.Options))));
+        site.Children.Add(Command("Reset CSS and JS defaults", () => Save(() => runtime.SaveExecutionDefaults(new()))));
+        Add("Site", site);
         return tabs;
     }
     private Task ToggleCssAsync() => runtime.SetExecutionAsync(runtime.RequestedOptions with { IsCssEnabled = !runtime.RequestedOptions.IsCssEnabled });
