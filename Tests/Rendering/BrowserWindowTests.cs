@@ -203,7 +203,8 @@ internal static class BrowserWindowTests
         var root = (Grid)window.Content;
         var view = Walk(root).OfType<WebView2>().Single();
         var pane = root.Children.OfType<Grid>().Single(grid => Grid.GetRow(grid) == 2 && grid.HorizontalAlignment == HorizontalAlignment.Right);
-        string[] hosts = ["s.yimg.jp", "yads.c.yimg.jp"];
+        const string photoHost = "news-pctr.c.yimg.jp";
+        string[] hosts = ["s.yimg.jp", "yads.c.yimg.jp", photoHost];
         runtime.ReviewHttp = (review, _) => Task.FromResult(review.PageUrl == "https://www.yahoo.co.jp/" &&
             review.References.SequenceEqual(new[] { "http://ybb.softbank.jp/support/?adid=sprt_210714_sprt_m_r_o_o_1_004",
                 "http://ybb.softbank.jp/support/mysoftbank/?adid=sprt_210714_sprt_m_r_o_o_1_005" }));
@@ -226,9 +227,12 @@ internal static class BrowserWindowTests
             {
                 var row = Walk(pane).OfType<StackPanel>().Single(group => group.Children.OfType<TextBlock>()
                     .Any(line => line.Text.StartsWith(host + "  ")));
-                var old = runtime.DocumentVersion;
+                var old = view.Source;
+                if (host == photoHost && (page.Files.Any(f => f.Address.IdnHost == host && page.Result(f.Address, "Image") != null) ||
+                    !row.Children.OfType<TextBlock>().Any(text => text.Text.Contains("Image 1"))))
+                    throw new Exception("Expected a separate, unrequested news photo");
                 Press(row.Children.OfType<Button>().Single(button => button.Content as string == "Allow and load"));
-                await WaitFor(() => runtime.DocumentVersion > old && page.Choice(host) == true &&
+                await WaitFor(() => view.Source != old && page.Choice(host) == true &&
                     pane.Visibility == Visibility.Visible && HasText("JS (Executed)") && HasText("CSS (Loaded)") &&
                     view.Opacity == 1 && runtime.ActiveTab.Resources == page, "Immediate load failed on " + host);
             }
@@ -243,22 +247,26 @@ internal static class BrowserWindowTests
                 (()=>{const main=document.querySelector("main");
                 return {columns:[...main.children].filter(e=>e.offsetWidth>100).length,
                     images:[...document.images].filter(img=>img.naturalWidth>0&&img.offsetWidth>0).length,
+                    news:[...main.querySelectorAll('picture img')].some(img=>img.naturalWidth>30&&img.offsetWidth>30&&img.offsetHeight>30&&
+                        img.checkVisibility({opacityProperty:true,visibilityProperty:true})),
                     grid:getComputedStyle(main).display,search:!!document.querySelector('input[name=p]:enabled')}})()
                 """);
             using var result = System.Text.Json.JsonDocument.Parse(layout);
             var info = result.RootElement;
+            if (!info.GetProperty("news").GetBoolean() || !page.Files.Any(f => f.Address.IdnHost == photoHost && page.Result(f.Address, "Image") == "Loaded"))
+                throw new Exception("Missing news photograph after image-only grant");
             if (info.GetProperty("columns").GetInt32() < 3 || info.GetProperty("images").GetInt32() < 1 ||
                 info.GetProperty("grid").GetString() != "flex" || !info.GetProperty("search").GetBoolean())
                 throw new Exception("Permission pane render mismatch: " + layout);
             Press(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
-            await WaitFor(() => runtime.Storage.Domains.Rules.Count == 2, "Save did not retain both domains");
+            await WaitFor(() => runtime.Storage.Domains.Rules.Count == hosts.Length, "Save did not retain all domains");
             await using var reopened = new BrowserRuntime(new BrowserStorage(directory));
             if (reopened.Options != new PageExecutionOptions() || reopened.Storage.Appearance.Current.ShowPageImages ||
                 !hosts.All(host => reopened.Storage.Domains.Rules.GetValueOrDefault(host))) throw new Exception("Global settings changed");
             await runtime.ReloadAsync();
             await WaitFor(() => runtime.ActiveTab.Resources != page && runtime.Options == new PageExecutionOptions(true, true) &&
                 runtime.ActiveTab.Resources?.AutoImages == true && runtime.CurrentPage?.ScriptErrors == 0 && view.Opacity == 1 &&
-                runtime.ActiveTab.Resources.Files.Any(f => f.Kind == "Image" && runtime.ActiveTab.Resources.Result(f.Address, "Image") == "Loaded"),
+                runtime.ActiveTab.Resources.Files.Any(f => f.Address.IdnHost == photoHost && f.Kind == "Image" && runtime.ActiveTab.Resources.Result(f.Address, "Image") == "Loaded"),
                 "Saved grants failed on reload");
             return new { layout, scriptErrors = runtime.CurrentPage!.ScriptErrors, grants = runtime.Storage.Domains.Rules.Count };
         }

@@ -12,6 +12,34 @@ internal static class PageExecutionTests
         Console.WriteLine("PASS " + message);
     }
     private static string Body(TextPage page) => string.Concat(page.Spans.Select(span => span.Text));
+    private static void VerifyNewsPhotos()
+    {
+        const string first = "https://news-pctr.c.yimg.jp/a.jpg";
+        const string second = "https://newsatcl-pctr.c.yimg.jp/b.jpg";
+        var parser = new AngleSharp.Html.Parser.HtmlParser();
+        using var original = parser.ParseDocument($"""
+            <a href="/articles/a"><picture><img src="{first}" width="60"></picture></a>
+            <a href="/articles/b"><picture><img src="{second}" width="200"></picture></a>
+            """);
+        using var after = parser.ParseDocument("""
+            <a href="/articles/b"><img src="/placeholder"></a>
+            <a href="/articles/c"><img src="/placeholder"></a>
+            <a href="/articles/a"><img src="/placeholder"></a>
+            """);
+        YahooNewsImages.Restore(original, after);
+        Check(after.QuerySelectorAll("img").Select(img => img.GetAttribute("src")).SequenceEqual(new[] { second, "/placeholder", first }),
+            "Yahoo news photos match the original article link after reordering and ignore new links");
+        var page = PageParser.Parse(after.DocumentElement!.OuterHtml, "https://news.yahoo.co.jp/pickup/1")
+            with { OriginalSourceHtml = original.DocumentElement!.OuterHtml };
+        var resources = new PageResources(new Uri(page.Url), new DomainPermissionStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
+        var appearance = new AppearanceSettings { ShowPageImages = true };
+        CssPageSnapshot Build() => CssPageBuilder.Build(page, appearance, [], "https://torb.invalid/page", resources);
+        Check(Build().Images.Count == 0, "restoring photo markup never grants a new host");
+        resources.Apply(new Dictionary<string, bool?> { ["news-pctr.c.yimg.jp"] = true }, false);
+        Check(Build().Images.Values.Single() == first, "only the granted photo host reaches the image loader");
+        resources.Apply(new Dictionary<string, bool?> { ["news-pctr.c.yimg.jp"] = false, ["newsatcl-pctr.c.yimg.jp"] = true }, false);
+        Check(Build().Images.Values.Single() == second, "article photo permissions are independent and revocable");
+    }
     internal static async Task Run()
     {
         using var network = new PageNetworkProbe();
@@ -29,6 +57,7 @@ internal static class PageExecutionTests
             "lookalikes, other endpoints and inserted forms cannot submit");
         var relative = PageParser.Parse("<a href='/target'>relative</a><img src='/image.png'>", address);
         Check(relative.Spans.Any(span => span.Link=="https://example.com/target") && relative.Spans.Any(span => span.Media?.Url=="https://example.com/image.png"), "native reader preserves the source URL for relative links and images");
+        VerifyNewsPhotos();
         var original = PageParser.Parse(html, address);
         Check(Body(original).Contains("ORIGINAL") && Body(original).Contains("CSS-HIDDEN"), "default display executes neither CSS nor JS");
         var css = await PageExecution.PrepareAsync(original, new(true, false), CancellationToken.None);

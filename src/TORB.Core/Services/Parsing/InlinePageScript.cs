@@ -123,6 +123,8 @@ internal static class InlinePageScript
             if (snapshot.Html.Length > MAX_HTML_LENGTH) throw new InvalidDataException("JSが生成した本文が大きすぎます。");
             using var rendered = new HtmlParser().ParseDocument(snapshot.Html);
             foreach (var element in rendered.QuerySelectorAll("noscript,script,iframe,object,embed,link,meta[http-equiv=refresh]")) element.Remove();
+            if (new Uri(url).IdnHost == "news.yahoo.co.jp")
+                YahooNewsImages.Restore(inert, rendered);
             foreach (var element in rendered.QuerySelectorAll("img,video").ToArray())
                 if (!permittedMedia.Contains(HtmlMediaReferences.Read(element, origin.AbsoluteUri))) element.Remove();
             return (rendered.DocumentElement!.OuterHtml, errors + snapshot.Errors);

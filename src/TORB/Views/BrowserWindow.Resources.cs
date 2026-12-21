@@ -107,7 +107,11 @@ internal sealed partial class BrowserWindow
         header.Children.Add(message);
         var choices = new Dictionary<string, ComboBox>();
         var groups = resources.Files.ToLookup(item => item.Address.IdnHost);
-        var hosts = groups.Select(group => group.Key).Order().Union(runtime.Storage.Domains.Rules.Keys.Order());
+        var files = new StackPanel { Spacing = 8 };
+        var hosts = groups.Select(group => group.Key)
+            .OrderByDescending(host => resources.Choice(host) == null && groups[host].Any(item =>
+                item.Kind == "Image" && !resources.DefaultAllowed(host, "Image", false)))
+            .ThenBy(host => host).Union(runtime.Storage.Domains.Rules.Keys.Order());
         foreach (var host in hosts)
         {
             var group = groups[host].OrderBy(item => item.Kind).ThenBy(item => item.Address.AbsoluteUri).ToArray();
@@ -115,7 +119,8 @@ internal sealed partial class BrowserWindow
             bool temporary = resources.HasTemporaryChoice(host);
             bool saved = runtime.Storage.Domains.Rules.ContainsKey(host);
             string state = temporary ? T("This page only") : saved ? T("Saved") : "";
-            row.Children.Add(Line(host + "  ·  " + group.Length + (state.Length > 0 ? "  ·  " + state : "")));
+            string kinds = string.Join(" · ", group.GroupBy(item => item.Kind).Select(items => T(items.Key) + " " + items.Count()));
+            row.Children.Add(Line(host + "  ·  " + kinds + (state.Length > 0 ? "  ·  " + state : "")));
             var choice = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             choice.Items.Add(T("Default permissions"));
             choice.Items.Add(T("Allow domain"));
@@ -136,6 +141,8 @@ internal sealed partial class BrowserWindow
                     if (choice.SelectedIndex == 1 && resources.Choice(host) != true) await ApplyAsync(false, host);
                 };
             }
+            list.Children.Add(row);
+            if (group.Length != 0) files.Children.Add(new TextBlock { Text = host, TextWrapping = TextWrapping.Wrap, FontSize = 16 });
             foreach (var (address, kind) in group)
             {
                 var file = Line("");
@@ -144,10 +151,10 @@ internal sealed partial class BrowserWindow
                 updateFileStatus += Update;
                 file.MaxLines = 3; file.TextTrimming = TextTrimming.CharacterEllipsis;
                 ToolTipService.SetToolTip(file, address.AbsoluteUri);
-                row.Children.Add(file);
+                files.Children.Add(file);
             }
-            list.Children.Add(row);
         }
+        if (files.Children.Count != 0) list.Children.Add(files);
         if (list.Children.Count == 0) list.Children.Add(Line(T("No external files")));
         void Hide()
         {
