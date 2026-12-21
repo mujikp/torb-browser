@@ -15,6 +15,8 @@ internal static class PreferencesTests
             var current = new PageResources(new("https://news.yahoo.co.jp/"), domains);
             var css = new Uri("https://s.yimg.jp/css/news.css?private=123");
             Check(!current.Allows(css, "CSS") && current.Files.Single().Address == css, "undecided external CSS is listed before any download");
+            Check(!new PageResources(new("https://www.yahoo.co.jp/"), domains).Allows(new("https://s.yimg.jp/app.js"), "JS") &&
+                !current.Allows(new("https://news.yahoo.co.jp/self.js"), "JS"), "CSS defaults never grant script access");
             var allow = new Dictionary<string, bool?> { ["s.yimg.jp"] = true };
             current.Apply(allow, false);
             Check(current.Allows(css, "CSS") && !new DomainPermissionStore(root).Rules.Any(), "apply once remains in the current page");
@@ -25,8 +27,8 @@ internal static class PreferencesTests
                 next.Allows(new("https://s.yimg.jp/b/movie.mp4"), "Video") && File.ReadAllText(location) == "{\"s.yimg.jp\":true}",
                 "saved host applies to new paths on another page after restart and contains no URL or query");
             Check(!next.Allows(new("https://sub.s.yimg.jp/a.css"), "CSS") && !next.Allows(new("https://s.yimg.jp.example.com/"), "CSS") &&
-                !next.Allows(new("http://s.yimg.jp/"), "Image") && !next.Allows(new("https://s.yimg.jp/script.js"), "JS"),
-                "domain grants never extend to child hosts, other hosts, HTTP or scripts");
+                !next.Allows(new("http://s.yimg.jp/"), "Image") && next.Allows(new("https://s.yimg.jp/script.js"), "JS"),
+                "saved grants include scripts but never extend to child hosts, other hosts or HTTP");
             next.Apply(new Dictionary<string, bool?> { ["s.yimg.jp"] = false }, true);
             var blocked = new PageResources(new("https://www.yahoo.co.jp/"), new DomainPermissionStore(root));
             Check(!blocked.Allows(css, "CSS", true), "saved denial overrides a previously allowed CDN");

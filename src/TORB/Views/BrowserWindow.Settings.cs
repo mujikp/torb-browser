@@ -64,7 +64,7 @@ internal sealed partial class BrowserWindow
         settingsBody.Children.Add(Command("Remove selected saved section", () => Save(() =>
         { if (savedSections.SelectedItem is ListViewItem { Tag: SiteRule rule }) { runtime.Storage.Sections.Remove(rule.Domain); RefreshSite(); } })));
         var privacy = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        localize.Add(() => privacy.Text = T("HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts and JS network access are blocked."));
+        localize.Add(() => privacy.Text = T("HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts require domain permission and JS ON. Script network access is blocked."));
         settingsBody.Children.Add(privacy);
     }
     private void AddReadingSettings()

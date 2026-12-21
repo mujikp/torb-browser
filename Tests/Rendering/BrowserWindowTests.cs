@@ -12,6 +12,8 @@ internal static class BrowserWindowTests
         var checks=new List<string>(); int fetches=0;
         var runtime=new BrowserRuntime(new BrowserStorage(directory), (uri, token) =>
         { fetches++;
+            if (uri.AbsolutePath == "/script-permissions")
+                return Task.FromResult(PageParser.Parse("<title>Scripts</title><p>Safe</p><script src='https://scripts.example.com/site.js'></script>", uri.AbsoluteUri));
             if (uri.AbsolutePath == "/permissions")
                 return Task.FromResult(PageParser.Parse("<link rel=stylesheet href='https://assets.example.com/one.css'><link rel=stylesheet href='https://assets.example.com/two.css'><p>Permissions</p>", uri.AbsoluteUri));
             return Task.FromResult(PageParser.Parse("<title>Tab test</title><style>main{height:2400px;display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
@@ -58,11 +60,16 @@ internal static class BrowserWindowTests
             Check((await view.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.querySelector('main')).display"))=="\"grid\"", "actual Page-tab CSS button reaches the standard engine in the normal main window");
             Check(css.Content as string=="CSS ON" && all.OfType<TextBlock>().Any(text=>text.Text=="DONE"), "main-window CSS completion clears loading and synchronizes its button state");
             var js = Find("JS OFF");
+            // Runtime completion is posted before the new document is displayed.
+            var oldDocument = view.CoreWebView2.Source;
+            bool HasNewDocument() => view.Opacity == 1 && view.CoreWebView2.Source != oldDocument &&
+                view.CoreWebView2.Source.StartsWith("https://torb.invalid/", StringComparison.Ordinal);
             Invoke(js);
-            await Until(() => runtime.CurrentPage?.IsScriptEnabled == true && all.OfType<TextBlock>().Any(text => text.Text.Contains("JS ERRORS 1") && !text.Text.Contains("LOADING")));
+            await Until(() => HasNewDocument() && runtime.CurrentPage?.IsScriptEnabled == true && all.OfType<TextBlock>().Any(text => text.Text.Contains("JS ERRORS 1") && !text.Text.Contains("LOADING")));
             Check(js.Content as string == "JS ON" && await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('p').textContent") == "\"Updated\"", "JS button keeps CSS layout and applies later scripts after a missing dependency");
+            oldDocument = view.CoreWebView2.Source;
             Invoke(js);
-            await Until(() => runtime.CurrentPage?.IsScriptEnabled == false && all.OfType<TextBlock>().Any(text => text.Text == "DONE"));
+            await Until(() => HasNewDocument() && runtime.CurrentPage?.IsScriptEnabled == false && all.OfType<TextBlock>().Any(text => text.Text == "DONE"));
             Check(js.Content as string == "JS OFF" && await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('p').textContent") == "\"First\"", "JS OFF restores original DOM and clears the warning");
             await view.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", """{"width":800,"height":600,"deviceScaleFactor":1,"mobile":false}""");
             await view.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0,540)");
@@ -115,6 +122,15 @@ internal static class BrowserWindowTests
             Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
             await Until(() => runtime.Storage.Domains.Rules["assets.example.com"]);
             Check(new BrowserStorage(directory).Domains.Rules["assets.example.com"], "the same permission can be saved for future pages");
+            await runtime.NavigateAsync("https://example.com/script-permissions");
+            await runtime.SetExecutionAsync(new(false, true));
+            await Until(() => pane.Visibility == Visibility.Visible && Walk(pane).OfType<TextBlock>().Any(text => text.Text.Contains("site.js")));
+            Check(Walk(pane).OfType<ComboBox>().Count() == 2 && runtime.ActiveTab.Resources?.Choice("scripts.example.com") == null,
+                "JS-only domain is listed and selectable without CSS and before permission");
+            Walk(pane).OfType<ComboBox>().First().SelectedIndex = 2;
+            Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
+            await Until(() => runtime.Storage.Domains.Rules.ContainsKey("scripts.example.com") && runtime.Navigation.Snapshot.Phase == OperationPhase.Done);
+            Check(!new BrowserStorage(directory).Domains.Rules["scripts.example.com"], "JS-only denial survives reopen");
         }
         finally { await window.CloseResourcesAsync(); window.Close(); if(Directory.Exists(directory))Directory.Delete(directory,true); }
         return checks;

@@ -4,7 +4,8 @@ using TORB.Desktop;
 namespace TORB.LayoutVerification;
 internal static class YahooLayoutTests
 {
-    internal static async Task<object> Run()
+    internal sealed record Report(bool Passed, List<object> Layout, List<string> Errors);
+    internal static async Task<Report> Run()
     {
         using var transport = new TorWebClient((int?)null);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -26,11 +27,17 @@ internal static class YahooLayoutTests
         var host = new Window { Content = view.View };
         host.AppWindow.Resize(new(1366, 768));
         var results = new List<object>();
+        var errors = new List<string>();
+        var arguments = Environment.GetCommandLineArgs();
+        var grants = new Dictionary<string, bool?>();
+        if (arguments.Contains("--allow-yimg")) grants.Add("s.yimg.jp", true);
+        if (arguments.Contains("--allow-yads")) grants.Add("yads.c.yimg.jp", true);
+        if (grants.Count != 0) top.Apply(grants, false);
         try
         {
             foreach (bool js in new[] { false, true })
             {
-                var page = await PageExecution.PrepareAsync(source, new(true, js), timeout.Token);
+                var page = await PageExecution.PrepareAsync(source, new(true, js), timeout.Token, top, transport);
                 source = page;
                 var showing = view.ShowAsync(page, transport, new(), resources: top);
                 view.View.Measure(new(1366, 768)); view.View.Arrange(new(0, 0, 1366, 768));
@@ -62,7 +69,13 @@ internal static class YahooLayoutTests
                 if (!view.StylesheetSources.Any(url => url.IdnHost == "s.yimg.jp") ||
                     !layout.GetProperty("sideBySide").GetBoolean() || layout.GetProperty("scripts").GetInt32() != 0)
                     throw new Exception("Yahoo layout failed: " + info + " hosts=" + string.Join(",",view.StylesheetSources.Select(url => url.IdnHost)));
-                results.Add(new { js, page.ScriptErrors, hosts = view.StylesheetSources.Select(url => url.IdnHost).ToArray(), layout });
+                if (page.ScriptErrors != 0) errors.Add("top: JS ERRORS " + page.ScriptErrors);
+                var scriptHosts = top.Files.Where(f => f.Kind == "JS").Select(f => f.Address.IdnHost).Distinct().ToArray();
+                if (js && scriptHosts.Any(host => top.Choice(host) != true)) errors.Add("top: script permissions pending");
+                var scripts = top.Files.Where(f => f.Kind == "JS").Select(f => new { host = f.Address.IdnHost,
+                    result = top.ScriptResult(f.Address) }).ToArray();
+                if (js && scripts.Any(item => item.result != "Executed")) errors.Add("top: not all external scripts ran");
+                results.Add(new { js, page.ScriptErrors, scriptHosts, scripts, hosts = view.StylesheetSources.Select(url => url.IdnHost).ToArray(), layout });
             }
             runtime.ReviewHttp = (review, _) => Task.FromResult(
                 review.References.SequenceEqual(new[] { "http://www.weathermap.co.jp/" }) &&
@@ -79,10 +92,16 @@ internal static class YahooLayoutTests
                 await runtime.NavigateAsync(destination.AbsoluteUri);
                 if (runtime.Navigation.Snapshot.Phase != OperationPhase.Done || runtime.CurrentPage == null)
                     throw new Exception("Navigation failed " + path + " " + runtime.Navigation.Snapshot.ErrorCode);
-                if (!runtime.Options.IsScriptEnabled) await runtime.SetExecutionAsync(new(true, true));
+                if (grants.Count > 0) runtime.ActiveTab.Resources!.Apply(grants, false);
+                if (!runtime.Options.IsScriptEnabled || grants.Count > 0)
+                    await runtime.SetExecutionAsync(new(true, true), refreshScripts: true);
                 var opened = runtime.CurrentPage!;
-                if (!opened.IsScriptEnabled || !opened.IsCssEnabled) throw new Exception("Preparation failed " + path + " " + runtime.Navigation.Snapshot.ErrorCode);
+                if (runtime.Navigation.Snapshot.Phase != OperationPhase.Done || !opened.IsScriptEnabled || !opened.IsCssEnabled) throw new Exception("Preparation failed " + path + " " + runtime.Navigation.Snapshot.ErrorCode);
                 await view.ShowAsync(opened, runtime.CurrentTransport, new(), resources: runtime.ActiveTab.Resources).WaitAsync(timeout.Token);
+                if (runtime.ActiveTab.Resources!.Files.Any(file => file.Kind == "JS" && runtime.ActiveTab.Resources.ScriptResult(file.Address) != "Executed"))
+                    errors.Add(path + ": not all external scripts ran");
+                if (opened.ScriptErrors != 0) errors.Add(path + ": JS ERRORS " + opened.ScriptErrors);
+                if (view.Warning != null) errors.Add(path + ": " + view.Warning);
                 if (view.Rendering.Snapshot.Phase != OperationPhase.Done)
                     throw new Exception("Render failed " + path + " " + view.Rendering.Snapshot.ErrorCode);
             }
@@ -109,10 +128,10 @@ internal static class YahooLayoutTests
             var body = await view.InspectAsync("document.querySelector('article')?.innerText.trim().length ?? 0");
             if (!int.TryParse(body, out int characters) || characters < 60) throw new Exception("No article body: " + body);
             var pending = runtime.ActiveTab.Resources!.Files.Where(file => file.Kind == "CSS").Select(file => file.Address.IdnHost).Distinct().ToArray();
-            if (pending.Contains("s.yimg.jp") && runtime.ActiveTab.Resources.Choice("s.yimg.jp") != null)
+            if (!grants.ContainsKey("s.yimg.jp") && pending.Contains("s.yimg.jp") && runtime.ActiveTab.Resources.Choice("s.yimg.jp") != null)
                 throw new Exception("A top-page grant escaped into the article");
             results.Add(new { characters, view.Warning, pending, runtime.CurrentPage!.ScriptErrors });
-            return results;
+            return new(errors.Count == 0, results, errors);
         }
         finally { await view.DisposeAsync(); host.Close(); }
     }

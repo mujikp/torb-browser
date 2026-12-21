@@ -18,7 +18,8 @@ internal sealed partial class BrowserRuntime
         {
             var fetched = await LoadApprovedAsync(address, operation);
             if (fetched == null) return;
-            var prepared = await PrepareApprovedAsync(fetched, RequestedOptions, operation);
+            var resources = new PageResources(new Uri(fetched.Url), Storage.Domains);
+            var prepared = await PrepareApprovedAsync(fetched, RequestedOptions, operation, resources);
             if (prepared == null) return;
             var visible = selectedSelector == null ? PageSections.ApplySaved(prepared, Storage.Sections) : PageSections.Select(prepared, selectedSelector);
             bool committed = operation.Publish(() =>
@@ -26,7 +27,7 @@ internal sealed partial class BrowserRuntime
                 preparedPage = prepared;
                 Options = RequestedOptions;
                 CurrentPage = visible;
-                ActiveTab.Resources = new(new Uri(prepared.Url), Storage.Domains);
+                ActiveTab.Resources = resources;
                 ActiveTab.ScrollOffset = 0;
                 NavigationVersion++;
                 DocumentVersion++;
@@ -57,9 +58,10 @@ internal sealed partial class BrowserRuntime
             return await operation.RunAsync(token => Task.Run(review.ApproveCurrentPage, token));
         }
     }
-    private async Task<TextPage?> PrepareApprovedAsync(TextPage source, PageExecutionOptions options, OperationLease operation)
+    private async Task<TextPage?> PrepareApprovedAsync(TextPage source, PageExecutionOptions options, OperationLease operation, PageResources? resources, bool refreshScripts = false)
     {
-        try { return await operation.RunAsync(token => Task.Run(() => PageExecution.PrepareAsync(source, options, token), token)); }
+        var transport = CurrentTransport;
+        try { return await operation.RunAsync(token => Task.Run(() => PageExecution.PrepareAsync(source, options, token, resources, transport, refreshScripts), token)); }
         catch (HttpReferenceReviewRequiredException review)
         {
             if (!operation.Review()) return null;
@@ -69,14 +71,16 @@ internal sealed partial class BrowserRuntime
         }
     }
     private static bool HasTlsFailure(Exception error) => error is System.Security.Authentication.AuthenticationException || error.InnerException is { } inner && HasTlsFailure(inner);
-    internal async Task SetExecutionAsync(PageExecutionOptions options)
+    internal async Task SetExecutionAsync(PageExecutionOptions options, bool refreshScripts = false)
     {
         if (preparedPage?.SourceHtml == null || isDisposed) return;
         RequestedOptions = options;
-        using var operation = Navigation.Begin(limits.Presentation, lifetime.Token);
+        var timeout = options.IsScriptEnabled && (!preparedPage.IsScriptEnabled || refreshScripts)
+            ? IsUsingTor ? limits.TorNavigation : limits.Navigation : limits.Presentation;
+        using var operation = Navigation.Begin(timeout, lifetime.Token);
         try
         {
-            var prepared = await PrepareApprovedAsync(preparedPage, options, operation);
+            var prepared = await PrepareApprovedAsync(preparedPage, options, operation, ActiveTab.Resources, refreshScripts);
             if (prepared == null) return;
             var visible = PageSections.ApplySaved(prepared, Storage.Sections);
             bool committed = operation.Publish(() => { Options = options; preparedPage = prepared; CurrentPage = visible; DocumentVersion++; });

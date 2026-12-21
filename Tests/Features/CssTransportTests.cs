@@ -51,7 +51,6 @@ internal static class CssTransportTests
                 """, pageHost.AbsoluteUri);
             var prepared = await PageExecution.PrepareAsync(page, new(true, true), deadline.Token);
             var sheets = await loader.LoadAsync(prepared, deadline.Token);
-            await serving;
             if (!permissions.Files.Any(file => file.Address.AbsolutePath == "/other.css") ||
                 !permissions.Files.Any(file => file.Address.AbsolutePath == "/deny.css"))
                 throw new Exception("Redirect or imported stylesheet missing in permission list");
@@ -69,12 +68,35 @@ internal static class CssTransportTests
             Console.WriteLine("PASS stylesheet transport rejects wrong MIME type, excess length and HTTP redirects");
             Console.WriteLine("PASS repeated stylesheet responses cannot enable cookies, Referer or Origin");
             Console.WriteLine("RESULT 5 stylesheet transport checks passed; no external connection or trust-store changes");
+            var original = PageParser.Parse("""
+                <p id="out">original</p><script src="https://fixture.example.com/js/one.js"></script>
+                <script>document.querySelector('#out').textContent += '-inline'</script>
+                <script defer src="https://fixture.example.com/other/two.js"></script>
+                <script src="https://other.example.com/blocked.js"></script>
+                """, pageHost.AbsoluteUri);
+            var enabled = await PageExecution.PrepareAsync(original, new(false, true), deadline.Token, permissions, transport);
+            if (permissions.Files.Count(file => permissions.ScriptResult(file.Address) == "Executed") != 2 || enabled.ScriptErrors != 0 || !enabled.SourceHtml!.Contains("approved-inline-deferred") ||
+                headers.Count != 11 || !headers[9].StartsWith("GET /js/one.js ") || !headers[10].StartsWith("GET /other/two.js "))
+                throw new Exception("Permitted external scripts did not update the real DOM in order: " + enabled.ScriptErrors);
+            var off = await PageExecution.PrepareAsync(enabled, new(true, false), deadline.Token, permissions, transport);
+            if (off.SourceHtml != original.SourceHtml || headers.Count != 11) throw new Exception("JS OFF fetched or retained scripts");
+            var redirect = PageParser.Parse("<p>safe</p><script src='https://fixture.example.com/redirect.js'></script>", pageHost.AbsoluteUri);
+            var refused = await PageExecution.PrepareAsync(redirect, new(true, true), deadline.Token, permissions, transport);
+            await serving;
+            if (refused.ScriptErrors != 1 || !permissions.Files.Any(item => item.Kind == "JS" && item.Address.AbsolutePath == "/unapproved.js"))
+                throw new Exception("Unapproved script redirect did not fail closed");
+            permissions.Apply(new Dictionary<string, bool?> { [address.IdnHost] = false }, false);
+            var denied = await PageExecution.PrepareAsync(enabled, new(true, true), deadline.Token, permissions, transport, true);
+            if (denied.ScriptErrors != 0 || !denied.SourceHtml!.Contains("original-inline") || headers.Count != 12 ||
+                headers.Skip(9).Any(h => h.Contains("Cookie:") || h.Contains("Referer:") || h.Contains("Origin:")))
+                throw new Exception("Script revocation or request isolation failed");
+            Console.WriteLine("RESULT 4 external JS checks passed: two paths and DOM order, OFF, redirect refusal, revocation");
         }
         finally { deadline.Cancel(); listener.Stop(); }
     }
     private static async Task ServeAsync(TcpListener listener, X509Certificate2 certificate, List<string> headers, CancellationToken token)
     {
-        for (int index = 0; index < 9; index++)
+        for (int index = 0; index < 12; index++)
         {
             using var client = await listener.AcceptTcpClientAsync(token);
             var stream = client.GetStream(); var prefix = new byte[2]; await stream.ReadExactlyAsync(prefix, token);
@@ -95,8 +117,12 @@ internal static class CssTransportTests
             }
             headers.Add(header.ToString());
             string body = index == 7 ? "@import 'child.css' print; @import 'https://cdn.example.com/deny.css'; p{display:flex}" : "main{display:grid}";
+            if (index == 9) body = "try{fetch('https://other.example.com/')}catch(e){document.querySelector('#out').textContent='approved'}";
+            if (index == 10) body = "document.querySelector('#out').textContent += '-deferred'";
             string response = index switch
             {
+                9 or 10 => "HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nSet-Cookie: secret=blocked\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n",
+                11 => "HTTP/1.1 302 Found\r\nLocation: https://other.example.com/unapproved.js\r\nContent-Length: 0\r\n",
                 1 => "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 0\r\n",
                 2 => "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 3000000\r\n",
                 3 => "HTTP/1.1 302 Found\r\nLocation: http://fixture.example.com/unsafe.css\r\nContent-Length: 0\r\n",
@@ -104,7 +130,7 @@ internal static class CssTransportTests
                 6 => "HTTP/1.1 302 Found\r\nLocation: /styles/site.css\r\nContent-Length: 0\r\n",
                 _ => "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nSet-Cookie: secret=blocked\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n"
             };
-            await tls.WriteAsync(Encoding.UTF8.GetBytes(response + "Connection: close\r\n\r\n" + (index is 0 or 4 or 7 or 8 ? body : "")), token);
+            await tls.WriteAsync(Encoding.UTF8.GetBytes(response + "Connection: close\r\n\r\n" + (index is 0 or 4 or 7 or 8 or 9 or 10 ? body : "")), token);
         }
     }
 }

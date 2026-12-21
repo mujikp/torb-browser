@@ -2,13 +2,13 @@ namespace TORB;
 
 internal static class PageExecution
 {
-    internal static async Task<TextPage> PrepareAsync(TextPage source, PageExecutionOptions options, CancellationToken cancellation)
+    internal static async Task<TextPage> PrepareAsync(TextPage source, PageExecutionOptions options, CancellationToken cancellation, PageResources? resources = null, TorWebClient? transport = null, bool refreshScripts = false)
     {
         if (source.SourceHtml == null || !options.IsCssEnabled && !options.IsScriptEnabled && !source.IsCssEnabled && !source.IsScriptEnabled)
             return source;
         string original = source.OriginalSourceHtml ?? source.SourceHtml;
         (string html, int errors) = options.IsScriptEnabled
-            ? source.IsScriptEnabled ? (source.SourceHtml, source.ScriptErrors) : await ExecuteScriptAsync(original, source.Url, cancellation).ConfigureAwait(false)
+            ? source.IsScriptEnabled && !refreshScripts ? (source.SourceHtml, source.ScriptErrors) : await ExecuteScriptAsync(original, source.Url, cancellation, resources, transport).ConfigureAwait(false)
             : (original, 0);
         cancellation.ThrowIfCancellationRequested();
         var approvedReferences = source.HttpReferencesApproved ? MixedContentInspector.InspectHtml(source.SourceHtml, source.Url) : [];
@@ -37,9 +37,9 @@ internal static class PageExecution
             IsCssEnabled = options.IsCssEnabled,
             IsScriptEnabled = options.IsScriptEnabled
         };
-    private static async Task<(string Html, int Errors)> ExecuteScriptAsync(string html, string address, CancellationToken token)
+    private static async Task<(string Html, int Errors)> ExecuteScriptAsync(string html, string address, CancellationToken token, PageResources? resources, TorWebClient? transport)
     {
-        try { return await InlinePageScript.ExecuteAsync(html, address, token).ConfigureAwait(false); }
+        try { return await InlinePageScript.ExecuteAsync(html, address, token, resources, transport).ConfigureAwait(false); }
         catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException or NotSupportedException)
         { throw new PagePreparationException("script.execute", error); }
     }

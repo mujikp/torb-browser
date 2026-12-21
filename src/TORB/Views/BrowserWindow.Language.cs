@@ -3,13 +3,16 @@ internal sealed partial class BrowserWindow
 {
     private static readonly IReadOnlyDictionary<string, string> Japanese = new Dictionary<string, string>
     {
+        ["Not permitted"] = "未許可", ["Executed"] = "実行済み", ["Execution failed"] = "実行エラー",
+        ["Load failed"] = "取得失敗", ["Loading"] = "読み込み中", ["Not run"] = "未実行",
+        ["Size or count limit"] = "容量・件数上限", ["Module unsupported"] = "モジュール非対応",
         ["Saved"] = "保存済み", ["This page only"] = "今回のみ", ["Allowed by default"] = "既定で許可",
         ["External files"] = "外部ファイル", ["Default permissions"] = "既定に戻す（未許可なら確認）",
         ["Allow domain"] = "このドメインを許可", ["Block domain"] = "このドメインを拒否",
-        ["Apply once"] = "今回だけ適用", ["Save and apply"] = "保存して適用", ["JS blocked"] = "JS（遮断中）",
+        ["Apply once"] = "今回だけ適用", ["Save and apply"] = "保存して適用",
         ["No external files"] = "外部ファイルはありません", ["Could not read saved permissions"] = "保存した許可設定を読み込めませんでした",
         ["Could not save permissions"] = "許可設定を保存できませんでした",
-        ["Allow HTTPS files on this exact host. Saved choices apply across sites. Media switches still apply. External JS stays blocked."] = "許可は同じドメインの全パスに適用します。保存すると次回から他のページでも有効です。画像・動画の設定は維持します。外部JSは遮断します。",
+        ["Allow HTTPS files on this exact host. Saved choices apply across sites. Includes external scripts when JS is on. Script network access stays blocked."] = "許可は同じドメインの全パスに適用します。保存すると次回から他のページでも有効です。JS ONでは外部JSも実行します。JSからの通信は禁止します。",
         ["Prefer local background over site colors"] = "サイトの背景色より端末の背景を優先する", ["Page transparency (%)"] = "ページの透過率 (%)",
         ["New tab"] = "新しいタブ", ["Close tab"] = "タブを閉じる", ["Remove this bookmark"] = "このお気に入りを削除",
         ["Reload"] = "再読み込み", ["Allow HTTPS stylesheets from other hosts"] = "他のホストからのHTTPS CSS取得を許可する",
@@ -30,7 +33,7 @@ internal sealed partial class BrowserWindow
         ["Read selected"] = "選択範囲を読む", ["Cancel"] = "キャンセル", ["Select an HTML opening tag"] = "HTMLの開始タグを選択",
         ["Review HTTP references"] = "HTTP参照の確認", ["Allow once"] = "今回のみ許可",
         ["HTTP references were found. These addresses will not be contacted. Allow this captured HTTPS page once?"] = "HTTP参照が見つかりました。参照先には通信しません。取得済みのHTTPS本文を今回のみ表示しますか？",
-        ["HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts and JS network access are blocked."] = "HTTPSのみ。HTTP参照のある本文は毎回確認し、HTTP通信は許可後も遮断します。Cookieは送信・保存しません。CSSは選択中の経路で同一ホストから取得します。www.yahoo.co.jp では s.yimg.jp も許可します。外部JSとJS通信は禁止です。"
+        ["HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts require domain permission and JS ON. Script network access is blocked."] = "HTTPSのみ。HTTP参照のある本文は毎回確認し、HTTP通信は許可後も遮断します。Cookieは送信・保存しません。CSSは選択中の経路で同一ホストから取得します。www.yahoo.co.jp では s.yimg.jp も許可します。外部JSはドメイン許可とJS ONが必要です。JSからの通信は禁止します。"
     };
     private string T(string english) => Appearance.Language == "ja" && Japanese.TryGetValue(english, out var translated) ? translated : english;
     private void RefreshLanguage()

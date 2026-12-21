@@ -35,6 +35,7 @@ internal sealed partial class BrowserWindow
         {
             bool enabled = kind switch
             {
+                "JS" => runtime.CurrentPage?.IsScriptEnabled == true,
                 "CSS" => runtime.CurrentPage?.IsCssEnabled == true,
                 "Image" => Appearance.ShowPageImages,
                 "Video" => Appearance.ShowPageVideos,
@@ -64,7 +65,7 @@ internal sealed partial class BrowserWindow
         Grid.SetRow(footer, 2); panel.Children.Add(footer);
         TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
         header.Children.Add(new TextBlock { Text = T("External files"), FontSize = 20 });
-        header.Children.Add(Line(T("Allow HTTPS files on this exact host. Saved choices apply across sites. Media switches still apply. External JS stays blocked.")));
+        header.Children.Add(Line(T("Allow HTTPS files on this exact host. Saved choices apply across sites. Includes external scripts when JS is on. Script network access stays blocked.")));
         var message = Line(runtime.Storage.Domains.LoadFailed ? T("Could not read saved permissions") : "");
         header.Children.Add(message);
         var choices = new Dictionary<string, ComboBox>();
@@ -78,21 +79,24 @@ internal sealed partial class BrowserWindow
             bool saved = runtime.Storage.Domains.Rules.ContainsKey(host);
             string state = temporary ? T("This page only") : saved ? T("Saved") : "";
             row.Children.Add(Line(host + "  ·  " + group.Length + (state.Length > 0 ? "  ·  " + state : "")));
-            if (group.Length == 0 || group.Any(item => item.Kind != "JS") || runtime.Storage.Domains.Rules.ContainsKey(host))
-            {
-                var choice = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-                choice.Items.Add(T("Default permissions"));
-                choice.Items.Add(T("Allow domain"));
-                choice.Items.Add(T("Block domain"));
-                choice.SelectedIndex = resources.Choice(host) switch { true => 1, false => 2, _ => 0 };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, host);
-                choices.Add(host, choice);
-                row.Children.Add(choice);
-            }
+            var choice = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            choice.Items.Add(T("Default permissions"));
+            choice.Items.Add(T("Allow domain"));
+            choice.Items.Add(T("Block domain"));
+            choice.SelectedIndex = resources.Choice(host) switch { true => 1, false => 2, _ => 0 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, host);
+            choices.Add(host, choice);
+            row.Children.Add(choice);
             foreach (var (address, kind) in group)
             {
-                string label = kind == "JS" ? T("JS blocked") : T(kind);
-                if (kind != "JS" && resources.Choice(host) == null && resources.DefaultAllowed(host, kind, Appearance.AllowCssStylesheets))
+                string label = T(kind);
+                if (kind == "JS")
+                {
+                    string result = runtime.CurrentPage?.IsScriptEnabled != true ? "JS OFF" :
+                        resources.Choice(host) != true ? "Not permitted" : resources.ScriptResult(address) ?? "Not run";
+                    label += " (" + T(result) + ")";
+                }
+                else if (resources.Choice(host) == null && resources.DefaultAllowed(host, kind, Appearance.AllowCssStylesheets))
                     label += " (" + T("Allowed by default") + ")";
                 var file = Line(label + "  " + address.PathAndQuery);
                 file.MaxLines = 3; file.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -121,7 +125,16 @@ internal sealed partial class BrowserWindow
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             { message.Text = T("Could not save permissions"); return; }
             Hide();
-            if (runtime.CurrentPage?.IsCssEnabled == true) await RefreshCssAppearanceAsync();
+            if (runtime.CurrentPage?.IsScriptEnabled == true &&
+                resources.Files.Any(file => file.Kind == "JS" && changes.ContainsKey(file.Address.IdnHost)))
+            {
+                var tab = runtime.ActiveTab;
+                if (runtime.CurrentPage.IsCssEnabled) tab.ScrollOffset = await cssDocument.ReadScrollAsync() ?? tab.ScrollOffset;
+                else { tab.ScrollOffset = scroll.VerticalOffset; tab.Zoom = scroll.ZoomFactor; }
+                if (resources == runtime.ActiveTab.Resources && !isClosing)
+                    await runtime.SetExecutionAsync(runtime.Options, refreshScripts: true);
+            }
+            else if (runtime.CurrentPage?.IsCssEnabled == true) await RefreshCssAppearanceAsync();
             else
             {
                 runtime.ActiveTab.ScrollOffset = scroll.VerticalOffset;

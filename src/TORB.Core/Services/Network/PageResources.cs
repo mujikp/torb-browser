@@ -6,6 +6,9 @@ internal sealed class PageResources(Uri page, DomainPermissionStore saved)
     private readonly ConcurrentDictionary<(Uri Address, string Kind), byte> files = new();
     private volatile Dictionary<string, bool?> temporary = new();
     private long changes;
+    private readonly ConcurrentDictionary<Uri, string> scriptResults = new();
+    internal void RecordScript(Uri address, string status) => scriptResults[address] = status;
+    internal string? ScriptResult(Uri address) => scriptResults.GetValueOrDefault(address);
     internal (long Saved, long Temporary) Version => (saved.Version, changes);
     internal IReadOnlyList<(Uri Address, string Kind)> Files => files.Keys.ToArray();
     internal event Action? Discovered;
@@ -16,13 +19,13 @@ internal sealed class PageResources(Uri page, DomainPermissionStore saved)
         saved.Rules.TryGetValue(domain, out var stored) ? stored : null;
 
     internal bool DefaultAllowed(string domain, string kind, bool allowOtherCss) =>
-        domain == page.IdnHost || kind == "CSS" && (allowOtherCss || page.IdnHost == "www.yahoo.co.jp" && domain == "s.yimg.jp");
+        kind != "JS" && domain == page.IdnHost || kind == "CSS" && (allowOtherCss || page.IdnHost == "www.yahoo.co.jp" && domain == "s.yimg.jp");
 
     internal bool Allows(Uri address, string kind, bool allowOtherCss = false)
     {
         if (!UrlPolicy.Allowed(address)) return false;
-        if (address.IdnHost != page.IdnHost && files.Count < 512 && files.TryAdd((address, kind), 0)) Discovered?.Invoke();
-        if (kind == "JS") return false;
+        if ((kind == "JS" || address.IdnHost != page.IdnHost) && files.Count < 512 && files.TryAdd((address, kind), 0)) Discovered?.Invoke();
+        if (kind == "JS") return Choice(address.IdnHost) == true;
         if (address.IdnHost == page.IdnHost) return true;
         return Choice(address.IdnHost) ?? DefaultAllowed(address.IdnHost, kind, allowOtherCss);
     }
