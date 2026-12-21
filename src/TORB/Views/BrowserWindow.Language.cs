@@ -3,6 +3,8 @@ internal sealed partial class BrowserWindow
 {
     private static readonly IReadOnlyDictionary<string, string> Japanese = new Dictionary<string, string>
     {
+        ["Allow and load"] = "許可して読み込む", ["Load now"] = "今すぐ読み込む", ["Load on play"] = "再生時に取得",
+        ["Loaded"] = "読込済み", ["Stopped"] = "中止", ["Waiting"] = "待機中",
         ["Not permitted"] = "未許可", ["Executed"] = "実行済み", ["Execution failed"] = "実行エラー",
         ["Load failed"] = "取得失敗", ["Loading"] = "読み込み中", ["Not run"] = "未実行",
         ["Size or count limit"] = "容量・件数上限", ["Module unsupported"] = "モジュール非対応",
@@ -13,7 +15,7 @@ internal sealed partial class BrowserWindow
         ["Apply once"] = "今回だけ適用", ["Save and apply"] = "保存して適用",
         ["No external files"] = "外部ファイルはありません", ["Could not read saved permissions"] = "保存した許可設定を読み込めませんでした",
         ["Could not save permissions"] = "許可設定を保存できませんでした",
-        ["Allow HTTPS files on this exact host. Saved choices apply across sites. Includes external scripts when JS is on. Script network access stays blocked."] = "許可は同じドメインの全パスに適用します。保存すると次回から他のページでも有効です。JS ONでは外部JSも実行します。JSからの通信は禁止します。",
+        ["Allow and load turns on the required features for this page, including JS. Save to reuse on other pages. Videos load on play."] = "許可したドメインのファイルをすぐ読み込みます。JSなど必要な機能はこのページで自動的にONになります。保存すると次回も適用します。動画は再生時に取得します。",
         ["Prefer local background over site colors"] = "サイトの背景色より端末の背景を優先する", ["Page transparency (%)"] = "ページの透過率 (%)",
         ["New tab"] = "新しいタブ", ["Close tab"] = "タブを閉じる", ["Remove this bookmark"] = "このお気に入りを削除",
         ["Reload"] = "再読み込み", ["Allow HTTPS stylesheets from other hosts"] = "他のホストからのHTTPS CSS取得を許可する",
@@ -43,8 +45,6 @@ internal sealed partial class BrowserWindow
         stop.Content = T("Stop"); reload.Content = T("Reload");
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(reload, T("Reload") + " (F5 / Ctrl+R)");
         address.PlaceholderText = Appearance.Language == "ja" ? "HTTPS URL または検索語" : "HTTPS URL or search";
-        if (images != null) images.Content = T("Image") + " " + (Appearance.ShowPageImages ? "ON" : "OFF");
-        if (videos != null) videos.Content = T("Video") + " " + (Appearance.ShowPageVideos ? "ON" : "OFF");
         RefreshPageTabs(); RefreshBookmarks();
         RefreshExecutionButtons();
         RefreshPlayback(); RefreshSite();

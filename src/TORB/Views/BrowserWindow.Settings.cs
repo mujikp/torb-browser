@@ -120,13 +120,18 @@ internal sealed partial class BrowserWindow
         try { runtime.Storage.Appearance.Save(next); }
         catch (Exception error) when (error is IOException or InvalidDataException or FormatException or UnauthorizedAccessException or ArgumentException)
         { feedback.Text = "ERROR · settings.save · " + error.GetType().Name; return; }
+        if (runtime.ActiveTab.Resources is { } resources)
+        {
+            if (previousAppearance.ShowPageImages != next.ShowPageImages) resources.AutoImages = false;
+            if (previousAppearance.ShowPageVideos != next.ShowPageVideos) resources.AutoVideos = false;
+        }
         RefreshReadingControls(); ApplyTheme(); RefreshLanguage();
-        if (runtime.CurrentPage?.IsCssEnabled != true) document?.SetMedia(next.ShowPageImages, next.ShowPageVideos);
+        if (runtime.CurrentPage?.IsCssEnabled != true) document?.SetMedia(PageAppearance.ShowPageImages, PageAppearance.ShowPageVideos);
         if (refreshText && runtime.CurrentPage is { IsCssEnabled: false } page)
         {
             double offset = scroll.VerticalOffset;
             RetireDocument(); BindResources(runtime.ActiveTab.Resources);
-            document = new(page, runtime.CurrentTransport, next, runtime.NavigateAsync, runtime.ActiveTab.Resources);
+            document = new(page, runtime.CurrentTransport, PageAppearance, runtime.NavigateAsync, runtime.ActiveTab.Resources);
             document.MediaChanged += RefreshStatus;
             document.View.Margin = new Thickness(24, 18, 24, 24); readerHost.Children.Add(document.View);
             scroll.ChangeView(null, offset, null, true);

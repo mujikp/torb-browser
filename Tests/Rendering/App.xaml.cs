@@ -12,6 +12,11 @@ public sealed partial class App : Application
         lifetimeWindow = new Window();
         try
         {
+            if (Environment.GetCommandLineArgs().Contains("--yahoo-pane"))
+            {
+                Write(new { passed = true, pane = await BrowserWindowTests.RunYahooPaneAsync(), restoredDefaults = true });
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--yahoo-layout"))
             {
                 var report = await YahooLayoutTests.Run();
@@ -58,5 +63,5 @@ public sealed partial class App : Application
         catch (Exception error) { Environment.ExitCode = 1; Write(new { passed = false, error = error.ToString(), checks }); }
         finally { lifetimeWindow.Close(); Exit(); }
     }
-    private static void Write(object report) => System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), Environment.GetCommandLineArgs().Contains("--yahoo-layout") ? "TORB-yahoo-layout.json" : "TORB-layout-verification.json"), System.Text.Json.JsonSerializer.Serialize(report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    private static void Write(object report) => System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), Environment.GetCommandLineArgs().Contains("--yahoo-pane") ? "TORB-yahoo-pane.json" : Environment.GetCommandLineArgs().Contains("--yahoo-layout") ? "TORB-yahoo-layout.json" : "TORB-layout-verification.json"), System.Text.Json.JsonSerializer.Serialize(report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 }

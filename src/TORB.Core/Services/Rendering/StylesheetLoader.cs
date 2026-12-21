@@ -54,15 +54,18 @@ internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebCli
         {
             if (!files.TryGetValue(address, out var file))
             {
+                resources?.Record(address, "CSS", "Loading");
                 file = await transport.GetStylesheetAsync(address, Allows, token).ConfigureAwait(false);
                 files.Add(address, file);
+                resources?.Record(address, "CSS", "Loaded");
+                if (address != file.Url) resources?.Record(file.Url, "CSS", "Loaded");
             }
             total += file.Css.Length;
             if (total > MAX_TOTAL) throw new InvalidDataException("css.total.limit");
             return await ExpandAsync(file.Css, file.Url, depth, token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException)
-        { Warning = "css.stylesheet.unavailable"; return ""; }
+        { resources?.Record(address, "CSS", "Load failed"); Warning = "css.stylesheet.unavailable"; return ""; }
         finally { importing.Remove(address); }
     }
 

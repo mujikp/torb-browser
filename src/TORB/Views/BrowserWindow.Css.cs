@@ -3,7 +3,12 @@ using Microsoft.UI.Xaml.Controls;
 namespace TORB.Desktop;
 internal sealed partial class BrowserWindow
 {
-    private AppearanceSettings CssAppearance => isReadingPriority ? Appearance : Appearance with { PageTransparency = 1 };
+    private AppearanceSettings PageAppearance => Appearance with
+    {
+        ShowPageImages = Appearance.ShowPageImages || runtime.ActiveTab.Resources?.AutoImages == true,
+        ShowPageVideos = Appearance.ShowPageVideos || runtime.ActiveTab.Resources?.AutoVideos == true
+    };
+    private AppearanceSettings CssAppearance => isReadingPriority ? PageAppearance : PageAppearance with { PageTransparency = 1 };
     private async Task RefreshCssAppearanceAsync()
     {
         if (!runtime.IsReady || runtime.CurrentPage is not { IsCssEnabled: true } page) return;
@@ -13,7 +18,7 @@ internal sealed partial class BrowserWindow
         await cssDocument.ShowAsync(page, runtime.CurrentTransport, CssAppearance, offset ?? runtime.ActiveTab.ScrollOffset, runtime.ActiveTab.Resources);
     }
     private AppearanceSettings ReaderAppearance(TextPage page) => page.IsCssEnabled
-        ? Appearance with { ShowPageImages = false, ShowPageVideos = false } : Appearance;
+        ? Appearance with { ShowPageImages = false, ShowPageVideos = false } : PageAppearance;
     private void RefreshCssStatus()
     {
         if (isClosing) return;

@@ -29,11 +29,18 @@ internal sealed class DocumentMediaSession
         await slots.WaitAsync(deadline.Token).ConfigureAwait(false);
         try
         {
+            resources?.Record(new Uri(source), "Image", "Loading");
             var bytes = await transport.GetImageBytesAsync(new Uri(source), deadline.Token, uri => resources?.Allows(uri, "Image") ?? true).ConfigureAwait(false);
             var image = await Task.Run(() => SafeRasterDecoder.DecodePage(bytes), deadline.Token).ConfigureAwait(false);
             if (Interlocked.Add(ref imageBytes, image.Png.Length) > 24 * 1024 * 1024)
                 throw new InvalidDataException("Page images exceed the memory budget.");
+            resources?.Record(new Uri(source), "Image", "Loaded");
             return image;
+        }
+        catch (Exception error)
+        {
+            resources?.Record(new Uri(source), "Image", error is OperationCanceledException ? "Stopped" : "Load failed");
+            throw;
         }
         finally { slots.Release(); }
     }

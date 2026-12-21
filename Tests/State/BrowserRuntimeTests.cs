@@ -18,6 +18,7 @@ internal static class BrowserRuntimeTests
         {
             await VerifyNavigation(root);
             await VerifyTabs(root);
+            await VerifyPermissions(Path.Combine(root, "permissions"));
             await VerifyDeadline(Path.Combine(root, "deadline"));
             await VerifyReview(Path.Combine(root, "review"));
             await VerifyPreparationErrors(Path.Combine(root, "preparation-errors"));
@@ -28,6 +29,38 @@ internal static class BrowserRuntimeTests
             Console.WriteLine($"RESULT {passed} browser runtime integration checks passed");
         }
         finally { Directory.Delete(root, true); }
+    }
+    private static async Task VerifyPermissions(string root)
+    {
+        const string html = """
+            <link rel="stylesheet" href="/main.css"><img src="/first.png">
+            <script src="https://static.example.com/app.js"></script><video src="/movie.mp4"></video>
+            """;
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, _) =>
+            Task.FromResult(PageParser.Parse(uri.AbsolutePath == "/content" ? html : "<p>Other page</p>", uri.AbsoluteUri)));
+        await runtime.NavigateAsync("https://example.com/content");
+        var resources = runtime.ActiveTab.Resources!;
+        Check(resources.Files.Count == 4 && runtime.Options == new PageExecutionOptions(),
+            "OFF still discovers script, stylesheet, image and video without fetching resource files");
+        var grant = new Dictionary<string, bool?> { ["example.com"] = true };
+        resources.Apply(grant, false);
+        var enabled = resources.EnableGranted(runtime.Options, runtime.Storage.Appearance.Current, grant.Keys);
+        await runtime.SetExecutionAsync(enabled, fromPermission: true);
+        Check(runtime.Options == new PageExecutionOptions(true, false) && resources.AutoImages && resources.AutoVideos &&
+            !resources.Allows(new Uri("https://static.example.com/app.js"), "JS"),
+            "permission activates only requested types and leaves unapproved scripts off");
+        await runtime.NavigateAsync("https://example.com/other");
+        Check(runtime.Options == new PageExecutionOptions() && runtime.ActiveTab.Resources!.Choice("example.com") == null,
+            "one-page loading never changes the next page's switches or grants");
+        runtime.Storage.Domains.Save(grant);
+        await runtime.NavigateAsync("https://example.com/content");
+        Check(runtime.Options == new PageExecutionOptions(true, false) && runtime.ActiveTab.Resources!.AutoImages,
+            "saved permission loads matching files even when startup preferences are OFF");
+        await runtime.SetExecutionAsync(new(false, false));
+        Check(runtime.Options == new PageExecutionOptions(), "manual OFF still works on the permitted page");
+        await runtime.NavigateAsync("https://example.com/other");
+        Check(runtime.Options == new PageExecutionOptions() && !runtime.ActiveTab.Resources!.AutoImages,
+            "saved grant does not activate features where the document has no matching resources");
     }
     private static async Task VerifyTabs(string root)
     {

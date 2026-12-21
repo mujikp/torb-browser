@@ -24,8 +24,8 @@ internal sealed partial class BrowserWindow
         page.Children.Add(CommandAsync("Code view", ShowSourceAsync));
         readingPriority = CommandAsync("Background focus", async () => { isReadingPriority = !isReadingPriority; ApplyTheme(); await RefreshCssAppearanceAsync(); });
         page.Children.Add(readingPriority);
-        images = Command("Images OFF", async () => await UpdateAppearanceAsync(Appearance with { ShowPageImages = !Appearance.ShowPageImages }));
-        videos = Command("Videos OFF", async () => await UpdateAppearanceAsync(Appearance with { ShowPageVideos = !Appearance.ShowPageVideos }));
+        images = Command("Images OFF", async () => await ToggleMediaAsync(true));
+        videos = Command("Videos OFF", async () => await ToggleMediaAsync(false));
         page.Children.Add(images); page.Children.Add(videos);
         pageCss = CommandAsync("CSS OFF", ToggleCssAsync); pageScript = CommandAsync("JS OFF", ToggleScriptAsync);
         page.Children.Add(pageCss); page.Children.Add(pageScript); Add("Page", page);
@@ -52,10 +52,25 @@ internal sealed partial class BrowserWindow
         Add("Site", site);
         return tabs;
     }
+    private async Task ToggleMediaAsync(bool image)
+    {
+        if (runtime.ActiveTab.Resources is { } resources && (image ? resources.AutoImages : resources.AutoVideos))
+        {
+            if (image) resources.AutoImages = false; else resources.AutoVideos = false;
+            if (runtime.CurrentPage?.IsCssEnabled == true) await RefreshCssAppearanceAsync();
+            else document?.SetMedia(PageAppearance.ShowPageImages, PageAppearance.ShowPageVideos);
+            RefreshStatus();
+            return;
+        }
+        await UpdateAppearanceAsync(image ? Appearance with { ShowPageImages = !Appearance.ShowPageImages }
+            : Appearance with { ShowPageVideos = !Appearance.ShowPageVideos });
+    }
     private Task ToggleCssAsync() => runtime.SetExecutionAsync(runtime.RequestedOptions with { IsCssEnabled = !runtime.RequestedOptions.IsCssEnabled });
     private Task ToggleScriptAsync() => runtime.SetExecutionAsync(runtime.RequestedOptions with { IsScriptEnabled = !runtime.RequestedOptions.IsScriptEnabled });
     private void RefreshExecutionButtons()
     {
+        if (images != null) images.Content = T("Image") + " " + (PageAppearance.ShowPageImages ? "ON" : "OFF");
+        if (videos != null) videos.Content = T("Video") + " " + (PageAppearance.ShowPageVideos ? "ON" : "OFF");
         foreach (var button in new[] { css, pageCss }) if (button != null) button.Content = "CSS " + (runtime.RequestedOptions.IsCssEnabled ? "ON" : "OFF");
         foreach (var button in new[] { script, pageScript }) if (button != null) button.Content = "JS " + (runtime.RequestedOptions.IsScriptEnabled ? "ON" : "OFF");
     }

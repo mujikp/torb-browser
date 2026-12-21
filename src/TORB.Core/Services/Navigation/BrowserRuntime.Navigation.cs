@@ -19,13 +19,20 @@ internal sealed partial class BrowserRuntime
             var fetched = await LoadApprovedAsync(address, operation);
             if (fetched == null) return;
             var resources = new PageResources(new Uri(fetched.Url), Storage.Domains) { Runner = ScriptRunner };
-            var prepared = await PrepareApprovedAsync(fetched, RequestedOptions, operation, resources);
+            var baseline = ActiveTab.BeforePermission ?? RequestedOptions;
+            var enabled = await operation.RunAsync(token => Task.Run(() =>
+            {
+                resources.Discover(fetched, token);
+                return resources.EnableGranted(baseline, Storage.Appearance.Current);
+            }, token));
+            var prepared = await PrepareApprovedAsync(fetched, enabled, operation, resources);
             if (prepared == null) return;
             var visible = selectedSelector == null ? PageSections.ApplySaved(prepared, Storage.Sections) : PageSections.Select(prepared, selectedSelector);
             bool committed = operation.Publish(() =>
             {
                 preparedPage = prepared;
-                Options = RequestedOptions;
+                ActiveTab.BeforePermission = enabled != baseline ? baseline : null;
+                Options = RequestedOptions = enabled;
                 CurrentPage = visible;
                 ActiveTab.Resources = resources;
                 ActiveTab.ScrollOffset = 0;
@@ -71,7 +78,7 @@ internal sealed partial class BrowserRuntime
         }
     }
     private static bool HasTlsFailure(Exception error) => error is System.Security.Authentication.AuthenticationException || error.InnerException is { } inner && HasTlsFailure(inner);
-    internal async Task SetExecutionAsync(PageExecutionOptions options, bool refreshScripts = false)
+    internal async Task SetExecutionAsync(PageExecutionOptions options, bool refreshScripts = false, bool fromPermission = false)
     {
         if (isDisposed || !IsReady) return;
         if (preparedPage == null && !Navigation.Snapshot.IsBusy)
@@ -90,7 +97,14 @@ internal sealed partial class BrowserRuntime
             var prepared = await PrepareApprovedAsync(preparedPage, options, operation, ActiveTab.Resources, refreshScripts);
             if (prepared == null) return;
             var visible = PageSections.ApplySaved(prepared, Storage.Sections);
-            bool committed = operation.Publish(() => { Options = options; preparedPage = prepared; CurrentPage = visible; DocumentVersion++; });
+            bool committed = operation.Publish(() =>
+            {
+                if (fromPermission) ActiveTab.BeforePermission ??= Options;
+                else if (ActiveTab.BeforePermission is { } baseline)
+                    ActiveTab.BeforePermission = new(options.IsCssEnabled != Options.IsCssEnabled ? options.IsCssEnabled : baseline.IsCssEnabled,
+                        options.IsScriptEnabled != Options.IsScriptEnabled ? options.IsScriptEnabled : baseline.IsScriptEnabled);
+                Options = options; preparedPage = prepared; CurrentPage = visible; DocumentVersion++;
+            });
             if (committed) PageChanged?.Invoke();
         }
         catch (PagePreparationException error) { operation.Finish(OperationPhase.Error, error.ErrorCode); }

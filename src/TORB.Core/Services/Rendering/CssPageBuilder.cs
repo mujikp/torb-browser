@@ -37,7 +37,7 @@ internal static class CssPageBuilder
             var source = media[image];
             if (!settings.ShowPageImages || source == null || !allowed.Contains(source.Url) || resources?.Allows(new Uri(source.Url), "Image") == false || images.Count >= 12) { image.Remove(); continue; }
             string resource = documentUrl + "/image/" + images.Count; images[resource] = source.Url;
-            image.SetAttribute("src", resource); image.SetAttribute("loading", "lazy");
+            image.SetAttribute("src", resource); image.SetAttribute("loading", resources?.Choice(new Uri(source.Url).IdnHost) == true ? "eager" : "lazy");
         }
         foreach (var video in document.QuerySelectorAll("video,audio,source"))
         {

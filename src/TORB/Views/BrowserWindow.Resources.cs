@@ -11,14 +11,34 @@ internal sealed partial class BrowserWindow
     };
     private PageResources? boundResources;
     private int offerPending;
+    private Action? updateFileStatus;
+    private int statusPending;
+    private void QueueFileStatus()
+    {
+        if (Interlocked.Exchange(ref statusPending, 1) == 0)
+            Post(() =>
+            {
+                Interlocked.Exchange(ref statusPending, 0);
+                if (resourcePanel.Visibility == Visibility.Visible) updateFileStatus?.Invoke();
+            });
+    }
 
     private void BindResources(PageResources? next)
     {
-        if (boundResources != null) boundResources.Discovered -= QueueResourceOffer;
+        if (boundResources != null)
+        {
+            boundResources.Discovered -= QueueResourceOffer;
+            boundResources.StatusChanged -= QueueFileStatus;
+        }
+        updateFileStatus = null;
         resourcePanel.Visibility = Visibility.Collapsed;
         resourcePanel.Children.Clear();
         boundResources = next;
-        if (next != null) next.Discovered += QueueResourceOffer;
+        if (next != null)
+        {
+            next.Discovered += QueueResourceOffer;
+            next.StatusChanged += QueueFileStatus;
+        }
     }
 
     private void QueueResourceOffer()
@@ -31,20 +51,35 @@ internal sealed partial class BrowserWindow
     {
         if (boundResources is not { } resources || resources != runtime.ActiveTab.Resources ||
             resourcePanel.Visibility == Visibility.Visible || cssDocument.Rendering.Snapshot.IsBusy) return;
+        if (resources.ShowAfterLoad)
+        {
+            resources.ShowAfterLoad = false;
+            ShowResources();
+            return;
+        }
         foreach (var (address, kind) in resources.Files)
         {
-            bool enabled = kind switch
-            {
-                "JS" => runtime.CurrentPage?.IsScriptEnabled == true,
-                "CSS" => runtime.CurrentPage?.IsCssEnabled == true,
-                "Image" => Appearance.ShowPageImages,
-                "Video" => Appearance.ShowPageVideos,
-                _ => false
-            };
-            if (enabled && !resources.ReviewedHosts.Contains(address.IdnHost) && resources.Choice(address.IdnHost) == null &&
-                !resources.DefaultAllowed(address.IdnHost, kind, Appearance.AllowCssStylesheets))
+            if (!resources.ReviewedHosts.Contains(address.IdnHost) && resources.Choice(address.IdnHost) == null &&
+                (!resources.DefaultAllowed(address.IdnHost, kind, Appearance.AllowCssStylesheets) ||
+                 kind == "CSS" && !runtime.Options.IsCssEnabled))
             { ShowResources(); return; }
         }
+    }
+
+    private string ResourceStatus(PageResources resources, Uri address, string kind)
+    {
+        if (!resources.Allows(address, kind, Appearance.AllowCssStylesheets)) return T("Not permitted");
+        bool enabled = kind switch
+        {
+            "JS" => runtime.Options.IsScriptEnabled,
+            "CSS" => runtime.Options.IsCssEnabled,
+            "Image" => PageAppearance.ShowPageImages,
+            "Video" => PageAppearance.ShowPageVideos,
+            _ => false
+        };
+        if (!enabled) return "OFF";
+        if (kind == "Video") return T("Load on play");
+        return T(resources.Result(address, kind) ?? (kind == "JS" ? "Not run" : "Waiting"));
     }
 
     private void ShowResources()
@@ -52,6 +87,8 @@ internal sealed partial class BrowserWindow
         var resources = boundResources;
         if (resources == null || resources != runtime.ActiveTab.Resources) { feedback.Text = T("No page open"); return; }
         var panel = resourcePanel;
+        updateFileStatus = null;
+        bool applying = false;
         panel.Children.Clear();
         panel.RowDefinitions.Clear();
         foreach (var height in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
@@ -65,7 +102,7 @@ internal sealed partial class BrowserWindow
         Grid.SetRow(footer, 2); panel.Children.Add(footer);
         TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
         header.Children.Add(new TextBlock { Text = T("External files"), FontSize = 20 });
-        header.Children.Add(Line(T("Allow HTTPS files on this exact host. Saved choices apply across sites. Includes external scripts when JS is on. Script network access stays blocked.")));
+        header.Children.Add(Line(T("Allow and load turns on the required features for this page, including JS. Save to reuse on other pages. Videos load on play.")));
         var message = Line(runtime.Storage.Domains.LoadFailed ? T("Could not read saved permissions") : "");
         header.Children.Add(message);
         var choices = new Dictionary<string, ComboBox>();
@@ -87,18 +124,23 @@ internal sealed partial class BrowserWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, host);
             choices.Add(host, choice);
             row.Children.Add(choice);
+            if (group.Length != 0)
+            {
+                var load = new Button { Content = T(resources.Choice(host) == true ? "Load now" : "Allow and load"),
+                    HorizontalAlignment = HorizontalAlignment.Stretch };
+                load.Click += async (_, _) => await ApplyAsync(false, host);
+                row.Children.Add(load);
+                choice.SelectionChanged += async (_, _) =>
+                {
+                    if (choice.SelectedIndex == 1 && resources.Choice(host) != true) await ApplyAsync(false, host);
+                };
+            }
             foreach (var (address, kind) in group)
             {
-                string label = T(kind);
-                if (kind == "JS")
-                {
-                    string result = runtime.CurrentPage?.IsScriptEnabled != true ? "JS OFF" :
-                        resources.Choice(host) != true ? "Not permitted" : resources.ScriptResult(address) ?? "Not run";
-                    label += " (" + T(result) + ")";
-                }
-                else if (resources.Choice(host) == null && resources.DefaultAllowed(host, kind, Appearance.AllowCssStylesheets))
-                    label += " (" + T("Allowed by default") + ")";
-                var file = Line(label + "  " + address.PathAndQuery);
+                var file = Line("");
+                void Update() => file.Text = T(kind) + " (" + ResourceStatus(resources, address, kind) + ")  " + address.PathAndQuery;
+                Update();
+                updateFileStatus += Update;
                 file.MaxLines = 3; file.TextTrimming = TextTrimming.CharacterEllipsis;
                 ToolTipService.SetToolTip(file, address.AbsoluteUri);
                 row.Children.Add(file);
@@ -111,34 +153,47 @@ internal sealed partial class BrowserWindow
             resources.ReviewedHosts.UnionWith(choices.Keys);
             panel.Visibility = Visibility.Collapsed;
         }
-        async Task ApplyAsync(bool save)
+        async Task ApplyAsync(bool save, string? immediate = null)
         {
-            if (resources != runtime.ActiveTab.Resources || resources != boundResources) return;
+            if (applying || resources != runtime.ActiveTab.Resources || resources != boundResources) return;
             var changes = new Dictionary<string, bool?>();
+            var reload = new HashSet<string>();
             foreach (var (host, control) in choices)
             {
-                bool? value = control.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+                if (immediate != null && host != immediate) continue;
+                bool? value = immediate != null ? true : control.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+                if (value != resources.Choice(host) || immediate != null) reload.Add(host);
                 if (value != resources.Choice(host) || save && resources.HasTemporaryChoice(host)) changes[host] = value;
             }
-            if (changes.Count == 0) { Hide(); return; }
-            try { resources.Apply(changes, save); }
+            try { if (changes.Count != 0) resources.Apply(changes, save); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             { message.Text = T("Could not save permissions"); return; }
-            Hide();
-            if (runtime.CurrentPage?.IsScriptEnabled == true &&
-                resources.Files.Any(file => file.Kind == "JS" && changes.ContainsKey(file.Address.IdnHost)))
+            if (reload.Count == 0 || !groups.Any(group => reload.Contains(group.Key))) { Hide(); return; }
+            applying = true;
+            message.Text = T("Loading");
+            list.IsHitTestVisible = false;
+            footer.IsHitTestVisible = false;
+            var tab = runtime.ActiveTab;
+            if (runtime.Options.IsCssEnabled) tab.ScrollOffset = await cssDocument.ReadScrollAsync() ?? tab.ScrollOffset;
+            else { tab.ScrollOffset = scroll.VerticalOffset; tab.Zoom = scroll.ZoomFactor; }
+            if (resources != runtime.ActiveTab.Resources || isClosing) return;
+            var options = resources.EnableGranted(runtime.Options, Appearance, reload);
+            bool reloadJs = options.IsScriptEnabled && resources.Files.Any(f => f.Kind == "JS" && reload.Contains(f.Address.IdnHost));
+            resources.ShowAfterLoad = reload.Any(host => resources.Choice(host) == true);
+            resources.ReviewedHosts.UnionWith(choices.Keys);
+            if (options != runtime.Options || reloadJs)
             {
-                var tab = runtime.ActiveTab;
-                if (runtime.CurrentPage.IsCssEnabled) tab.ScrollOffset = await cssDocument.ReadScrollAsync() ?? tab.ScrollOffset;
-                else { tab.ScrollOffset = scroll.VerticalOffset; tab.Zoom = scroll.ZoomFactor; }
-                if (resources == runtime.ActiveTab.Resources && !isClosing)
-                    await runtime.SetExecutionAsync(runtime.Options, refreshScripts: true);
+                await runtime.SetExecutionAsync(options, refreshScripts: reloadJs, fromPermission: true);
+                if (resources == boundResources && runtime.Navigation.Snapshot.Phase != OperationPhase.Done)
+                {
+                    applying = false;
+                    resources.ShowAfterLoad = false;
+                    list.IsHitTestVisible = footer.IsHitTestVisible = true;
+                    message.Text = T("Load failed") + " · " + runtime.Navigation.Snapshot.ErrorCode;
+                }
             }
-            else if (runtime.CurrentPage?.IsCssEnabled == true) await RefreshCssAppearanceAsync();
             else
             {
-                runtime.ActiveTab.ScrollOffset = scroll.VerticalOffset;
-                runtime.ActiveTab.Zoom = scroll.ZoomFactor;
                 displayedVersion = -1;
                 RefreshPage();
             }

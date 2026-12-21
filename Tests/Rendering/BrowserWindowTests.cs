@@ -19,12 +19,6 @@ internal static class BrowserWindowTests
             return Task.FromResult(PageParser.Parse("<title>Tab test</title><style>main{height:2400px;display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
         var window=new BrowserWindow(runtime);
         var root=(Grid)window.Content;
-        IEnumerable<DependencyObject> Walk(DependencyObject node)
-        {
-            yield return node;
-            var children=node switch { ScrollViewer viewer when viewer.Content is DependencyObject nested => new[]{nested}, Panel panel => panel.Children.Cast<DependencyObject>(), Pivot pivot => pivot.Items.Cast<DependencyObject>(), PivotItem item when item.Content is DependencyObject child => new[]{child}, _ => [] };
-            foreach(var child in children) foreach(var descendant in Walk(child)) yield return descendant;
-        }
         var all=Walk(root).ToArray();
         Button Find(string name)=>all.OfType<Button>().First(button=>button.Content as string==name);
         void Check(bool value,string name) { if(!value)throw new Exception(name);checks.Add(name); }
@@ -170,5 +164,86 @@ internal static class BrowserWindowTests
         }
         finally { await window.CloseResourcesAsync(); window.Close(); if(Directory.Exists(directory))Directory.Delete(directory,true); }
         return checks;
+    }
+
+    private static IEnumerable<DependencyObject> Walk(DependencyObject node)
+    {
+        yield return node;
+        var children=node switch { ScrollViewer viewer when viewer.Content is DependencyObject nested => new[]{nested}, Panel panel => panel.Children.Cast<DependencyObject>(), Pivot pivot => pivot.Items.Cast<DependencyObject>(), PivotItem item when item.Content is DependencyObject child => new[]{child}, _ => [] };
+        foreach(var child in children) foreach(var descendant in Walk(child)) yield return descendant;
+    }
+    internal static async Task<object> RunYahooPaneAsync()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "TORB-pane-" + Guid.NewGuid().ToString("N"));
+        var runtime = new BrowserRuntime(new BrowserStorage(directory));
+        var window = new BrowserWindow(runtime);
+        var root = (Grid)window.Content;
+        var view = Walk(root).OfType<WebView2>().Single();
+        var pane = root.Children.OfType<Grid>().Single(grid => Grid.GetRow(grid) == 2 && grid.HorizontalAlignment == HorizontalAlignment.Right);
+        string[] hosts = ["s.yimg.jp", "yads.c.yimg.jp"];
+        runtime.ReviewHttp = (review, _) => Task.FromResult(review.PageUrl == "https://www.yahoo.co.jp/" &&
+            review.References.SequenceEqual(new[] { "http://ybb.softbank.jp/support/?adid=sprt_210714_sprt_m_r_o_o_1_004",
+                "http://ybb.softbank.jp/support/mysoftbank/?adid=sprt_210714_sprt_m_r_o_o_1_005" }));
+        async Task WaitFor(Func<bool> ready, string step)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!ready() && watch.Elapsed < TimeSpan.FromSeconds(35)) await Task.Delay(40);
+            if (!ready()) throw new Exception(step + " " + runtime.Navigation.Snapshot.ErrorCode);
+        }
+        void Press(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button)).Invoke();
+        bool HasText(string value) => Walk(pane).OfType<TextBlock>().Any(line => line.Text.Contains(value));
+        try
+        {
+            await runtime.NavigateAsync("https://www.yahoo.co.jp/");
+            await WaitFor(() => pane.Visibility == Visibility.Visible && hosts.All(HasText), "No permission pane while OFF");
+            if (runtime.Options != new PageExecutionOptions() || runtime.Storage.Appearance.Current.ShowPageImages ||
+                runtime.Storage.Domains.Rules.Count != 0) throw new Exception("Expected clean defaults");
+            var page = runtime.ActiveTab.Resources!;
+            foreach (string host in hosts)
+            {
+                var row = Walk(pane).OfType<StackPanel>().Single(group => group.Children.OfType<TextBlock>()
+                    .Any(line => line.Text.StartsWith(host + "  ")));
+                var old = runtime.DocumentVersion;
+                Press(row.Children.OfType<Button>().Single(button => button.Content as string == "Allow and load"));
+                await WaitFor(() => runtime.DocumentVersion > old && page.Choice(host) == true &&
+                    pane.Visibility == Visibility.Visible && HasText("JS (Executed)") && HasText("CSS (Loaded)") &&
+                    view.Opacity == 1 && runtime.ActiveTab.Resources == page, "Immediate load failed on " + host);
+            }
+            if (runtime.Options != new PageExecutionOptions(true, true) || !page.AutoImages ||
+                runtime.CurrentPage!.ScriptErrors != 0 || runtime.Storage.Domains.Rules.Count != 0 ||
+                page.Files.Any(file => file.Kind == "JS" && page.ScriptResult(file.Address) != "Executed"))
+                throw new Exception("Page switches or script execution incorrect after granting hosts");
+            await WaitFor(() => HasText("Image (Loaded)"), "No decoded images");
+            string layout = await view.CoreWebView2.ExecuteScriptAsync("""
+                (()=>{const main=document.querySelector("main");
+                return {columns:[...main.children].filter(e=>e.offsetWidth>100).length,
+                    images:[...document.images].filter(img=>img.naturalWidth>0&&img.offsetWidth>0).length,
+                    grid:getComputedStyle(main).display,search:!!document.querySelector('input[name=p]:enabled')}})()
+                """);
+            using var result = System.Text.Json.JsonDocument.Parse(layout);
+            var info = result.RootElement;
+            if (info.GetProperty("columns").GetInt32() < 3 || info.GetProperty("images").GetInt32() < 1 ||
+                info.GetProperty("grid").GetString() != "flex" || !info.GetProperty("search").GetBoolean())
+                throw new Exception("Permission pane render mismatch: " + layout);
+            Press(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
+            await WaitFor(() => runtime.Storage.Domains.Rules.Count == 2, "Save did not retain both domains");
+            await using var reopened = new BrowserRuntime(new BrowserStorage(directory));
+            if (reopened.Options != new PageExecutionOptions() || reopened.Storage.Appearance.Current.ShowPageImages ||
+                !hosts.All(host => reopened.Storage.Domains.Rules.GetValueOrDefault(host))) throw new Exception("Global settings changed");
+            await runtime.ReloadAsync();
+            await WaitFor(() => runtime.ActiveTab.Resources != page && runtime.Options == new PageExecutionOptions(true, true) &&
+                runtime.ActiveTab.Resources?.AutoImages == true && runtime.CurrentPage?.ScriptErrors == 0 && view.Opacity == 1 &&
+                runtime.ActiveTab.Resources.Files.Any(f => f.Kind == "Image" && runtime.ActiveTab.Resources.Result(f.Address, "Image") == "Loaded"),
+                "Saved grants failed on reload");
+            return new { layout, scriptErrors = runtime.CurrentPage!.ScriptErrors, grants = runtime.Storage.Domains.Rules.Count };
+        }
+        finally
+        {
+            runtime.Storage.Domains.Save(hosts.ToDictionary(host => host, _ => (bool?)null));
+            await window.CloseResourcesAsync(); window.Close();
+            await using var verify = new BrowserRuntime(new BrowserStorage(directory));
+            if (verify.Options != new PageExecutionOptions() || verify.Storage.Domains.Rules.Count != 0 ||
+                verify.Storage.Appearance.Current.ShowPageImages) throw new Exception("Pane defaults not restored");
+        }
     }
 }

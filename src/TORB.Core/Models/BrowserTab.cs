@@ -7,6 +7,7 @@ internal sealed class BrowserTab
     internal PageResources? Resources { get; set; }
     internal TextPage? Prepared { get; set; }
     internal TextPage? Page { get; set; }
+    internal PageExecutionOptions? BeforePermission { get; set; }
     internal PageExecutionOptions Options { get; set; } = new(false, false);
     internal double ScrollOffset { get; set; }
     internal float Zoom { get; set; } = 1;
