@@ -26,7 +26,11 @@ internal static class CssTransportTests
             var serving = ServeAsync(listener, certificate, headers, deadline.Token);
             using var transport = new TorWebClient(((IPEndPoint)listener.LocalEndpoint).Port, certificate);
             var address = new Uri("https://fixture.example.com/site.css");
-            var loader = new StylesheetLoader(address, false, transport);
+            var pageHost = new Uri("https://portal.example.com/");
+            var permissions = new PageResources(pageHost, new DomainPermissionStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
+            var loader = new StylesheetLoader(pageHost, false, transport, permissions);
+            if (loader.Allows(address)) throw new Exception("External stylesheet accepted before permission");
+            permissions.Apply(new Dictionary<string, bool?> { [address.IdnHost] = true }, false);
             for (int index = 0; index < 6; index++)
             {
                 if (index is 0 or 4)
@@ -42,12 +46,15 @@ internal static class CssTransportTests
                 }
             }
             var page = PageParser.Parse("""
-                <style>p{color:red}</style><link rel="stylesheet" media="screen" href="/start.css">
+                <style>p{color:red}</style><link rel="stylesheet" media="screen" href="https://fixture.example.com/start.css">
                 <style>p{color:blue}</style><p>test</p><script>document.head.innerHTML=''</script>
-                """, address.AbsoluteUri);
+                """, pageHost.AbsoluteUri);
             var prepared = await PageExecution.PrepareAsync(page, new(true, true), deadline.Token);
             var sheets = await loader.LoadAsync(prepared, deadline.Token);
             await serving;
+            if (!permissions.Files.Any(file => file.Address.AbsolutePath == "/other.css") ||
+                !permissions.Files.Any(file => file.Address.AbsolutePath == "/deny.css"))
+                throw new Exception("Redirect or imported stylesheet missing in permission list");
             if (sheets.Count != 3 || sheets[1].Media != "screen" || !sheets[1].Css.Contains("@media print") ||
                 !sheets[1].Css.Contains("display:grid") || !headers.Last().StartsWith("GET /styles/child.css ") ||
                 loader.Warning != "css.host.blocked") throw new Exception("Redirect, import scope, media or cascade mismatch");

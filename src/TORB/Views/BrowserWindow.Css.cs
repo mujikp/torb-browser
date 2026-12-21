@@ -10,7 +10,7 @@ internal sealed partial class BrowserWindow
         var version = runtime.DocumentVersion;
         var offset = await cssDocument.ReadScrollAsync();
         if (isClosing || version != runtime.DocumentVersion || !runtime.IsReady) return;
-        await cssDocument.ShowAsync(page, runtime.CurrentTransport, CssAppearance, offset ?? runtime.ActiveTab.ScrollOffset);
+        await cssDocument.ShowAsync(page, runtime.CurrentTransport, CssAppearance, offset ?? runtime.ActiveTab.ScrollOffset, runtime.ActiveTab.Resources);
     }
     private AppearanceSettings ReaderAppearance(TextPage page) => page.IsCssEnabled
         ? Appearance with { ShowPageImages = false, ShowPageVideos = false } : Appearance;
@@ -24,6 +24,7 @@ internal sealed partial class BrowserWindow
         cssDocument.View.IsHitTestVisible = !isPending;
         cssDocument.View.Visibility = hasCss && !hasFailed ? Visibility.Visible : Visibility.Collapsed;
         RefreshStatus();
+        if (!isPending && hasCss) OfferResources();
     }
     private void AppendCssStatus()
     {
@@ -36,7 +37,7 @@ internal sealed partial class BrowserWindow
     }
     private async Task PlayCssVideoAsync(PageMediaReference reference, CancellationToken token)
     {
-        var media = new DocumentMediaSession(runtime.CurrentTransport);
+        var media = new DocumentMediaSession(runtime.CurrentTransport, runtime.ActiveTab.Resources);
         using var card = new VideoCard(reference, media, token);
         card.SetEnabled(true);
         var dialog = new ContentDialog { Title = reference.Label, Content = card.View, CloseButtonText = T("Close") };

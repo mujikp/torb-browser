@@ -9,8 +9,9 @@ internal sealed class DocumentMediaSession
     private readonly object gate = new();
     private long imageBytes;
     private Task? closing;
-    internal DocumentMediaSession(TorWebClient transport)
-    { this.transport = transport; videoCache = new(transport); }
+    private readonly PageResources? resources;
+    internal DocumentMediaSession(TorWebClient transport, PageResources? resources = null)
+    { this.transport = transport; this.resources = resources; videoCache = new(transport, resources); }
     internal Task<RasterImageData> GetImageAsync(string source, CancellationToken cancellation)
     {
         lock (gate)
@@ -28,7 +29,7 @@ internal sealed class DocumentMediaSession
         await slots.WaitAsync(deadline.Token).ConfigureAwait(false);
         try
         {
-            var bytes = await transport.GetImageBytesAsync(new Uri(source), deadline.Token).ConfigureAwait(false);
+            var bytes = await transport.GetImageBytesAsync(new Uri(source), deadline.Token, uri => resources?.Allows(uri, "Image") ?? true).ConfigureAwait(false);
             var image = await Task.Run(() => SafeRasterDecoder.DecodePage(bytes), deadline.Token).ConfigureAwait(false);
             if (Interlocked.Add(ref imageBytes, image.Png.Length) > 24 * 1024 * 1024)
                 throw new InvalidDataException("Page images exceed the memory budget.");

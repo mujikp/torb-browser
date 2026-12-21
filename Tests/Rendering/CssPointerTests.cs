@@ -1,4 +1,5 @@
 using TORB.Desktop;
+using Microsoft.Web.WebView2.Core;
 using System.Text.Json;
 namespace TORB.LayoutVerification;
 internal static class CssPointerTests
@@ -17,11 +18,27 @@ internal static class CssPointerTests
             int before=count();
             foreach (var point in new[] { (x+width/2,y+height/2), (x+1,y+height/2), (x+width-1,y+height/2), (x+width/2,y+1), (x+width/2,y+height-1) })
             {
-                var hit = await ClickAsync(view, point.Item1, point.Item2);
-                if (hit != "\"target\"") throw new Exception($"Unexpected hit at {point}: {hit}");
-                // NavigationStarting arrives asynchronously after DOM dispatch returns.
-                var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                while (count() == before && elapsed.Elapsed < TimeSpan.FromSeconds(2)) await Task.Delay(10);
+                // The host cancels the engine navigation and routes the link itself.
+                // Wait for this navigation ID to finish before dispatching the next click.
+                ulong? navigation = null;
+                var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void Started(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+                { if (args.Uri == "https://example.com/target") navigation = args.NavigationId; }
+                void Completed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
+                { if (args.NavigationId == navigation) finished.TrySetResult(); }
+                core.NavigationStarting += Started;
+                core.NavigationCompleted += Completed;
+                try
+                {
+                    var hit = await ClickAsync(view, point.Item1, point.Item2);
+                    if (hit != "\"target\"") throw new Exception($"Unexpected hit at {point}: {hit}");
+                    await finished.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                }
+                finally
+                {
+                    core.NavigationStarting -= Started;
+                    core.NavigationCompleted -= Completed;
+                }
                 if (count() != before + 1)
                     throw new Exception($"CSS pointer zoom {zoom}, position {point}, expected {before + 1}, received {count()}");
                 before++;

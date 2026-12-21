@@ -11,7 +11,10 @@ internal static class BrowserWindowTests
         string directory=Path.Combine(Path.GetTempPath(), "TORB-window-"+Guid.NewGuid().ToString("N"));
         var checks=new List<string>(); int fetches=0;
         var runtime=new BrowserRuntime(new BrowserStorage(directory), (uri, token) =>
-        { fetches++; return Task.FromResult(PageParser.Parse("<title>Tab test</title><style>main{height:2400px;display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
+        { fetches++;
+            if (uri.AbsolutePath == "/permissions")
+                return Task.FromResult(PageParser.Parse("<link rel=stylesheet href='https://assets.example.com/one.css'><link rel=stylesheet href='https://assets.example.com/two.css'><p>Permissions</p>", uri.AbsoluteUri));
+            return Task.FromResult(PageParser.Parse("<title>Tab test</title><style>main{height:2400px;display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
         var window=new BrowserWindow(runtime);
         var root=(Grid)window.Content;
         IEnumerable<DependencyObject> Walk(DependencyObject node)
@@ -78,6 +81,40 @@ internal static class BrowserWindowTests
             Check(await view.CoreWebView2.ExecuteScriptAsync("window.scrollY") == "540" && fetches == 3, "closing a tab restores the CSS page and scroll without fetching HTML again");
             Invoke(css); await Until(()=>runtime.CurrentPage?.IsCssEnabled==false && view.Visibility==Visibility.Collapsed);
             Check(css.Content as string=="CSS OFF" && fetches==3, "actual CSS OFF returns to the native reader without another page fetch");
+            await runtime.NavigateAsync("https://example.com/permissions");
+            await runtime.SetExecutionAsync(new(true, false));
+            var pane = root.Children.OfType<Grid>().Single(grid => Grid.GetRow(grid) == 2 && grid.HorizontalAlignment == HorizontalAlignment.Right);
+            await Until(() => pane.Visibility == Visibility.Visible && Walk(pane).OfType<ComboBox>().Any());
+            Check(Walk(pane).OfType<TextBlock>().Any(text => text.Text.Contains("assets.example.com")) &&
+                Walk(pane).OfType<TextBlock>().Count(text => text.Text.Contains(".css")) == 2, "right pane groups files under one host");
+            var choice = Walk(pane).OfType<ComboBox>().Single();
+            choice.SelectedIndex = 2;
+            Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
+            await Until(() => pane.Visibility == Visibility.Collapsed && runtime.Storage.Domains.Rules.ContainsKey("assets.example.com"));
+            Check(new BrowserStorage(directory).Domains.Rules["assets.example.com"] == false, "Save and apply persists the host denial to a new browser storage instance");
+            var previous = runtime.ActiveTab.Resources;
+            await runtime.ReloadAsync();
+            await Until(() => runtime.ActiveTab.Resources != previous && runtime.ActiveTab.Resources?.Files.Count == 2 && view.Opacity == 1);
+            Check(pane.Visibility == Visibility.Collapsed, "saved decisions suppress the next prompt");
+            Invoke(Find("External files"));
+            await Until(() => pane.Visibility == Visibility.Visible);
+            Check(Walk(pane).OfType<ComboBox>().Single().SelectedIndex == 2, "manual reopening shows the saved decision");
+            Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Close"));
+            await Until(() => pane.Visibility == Visibility.Collapsed);
+            await runtime.SetExecutionAsync(new(false, false));
+            await runtime.NavigateAsync("https://example.com/page");
+            await Until(() => view.Visibility == Visibility.Collapsed && window.Title == "Tab test · TORB");
+            Invoke(Find("External files"));
+            await Until(() => pane.Visibility == Visibility.Visible);
+            Walk(pane).OfType<ComboBox>().Single().SelectedIndex = 1;
+            Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Apply once"));
+            await Until(() => runtime.ActiveTab.Resources?.Choice("assets.example.com") == true);
+            Check(!new BrowserStorage(directory).Domains.Rules["assets.example.com"], "a temporary permission leaves the saved rule unchanged");
+            Invoke(Find("External files"));
+            await Until(() => pane.Visibility == Visibility.Visible);
+            Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
+            await Until(() => runtime.Storage.Domains.Rules["assets.example.com"]);
+            Check(new BrowserStorage(directory).Domains.Rules["assets.example.com"], "the same permission can be saved for future pages");
         }
         finally { await window.CloseResourcesAsync(); window.Close(); if(Directory.Exists(directory))Directory.Delete(directory,true); }
         return checks;

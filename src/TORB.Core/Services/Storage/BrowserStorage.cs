@@ -1,11 +1,13 @@
 namespace TORB;
 internal sealed class BrowserStorage
 {
+    internal DomainPermissionStore Domains { get; }
     internal AppearanceStore Appearance { get; }
     internal BookmarkStore Bookmarks { get; }
     internal SiteRuleStore Sections { get; }
     internal BrowserStorage(string? root = null)
     {
+        Domains = new(root ?? Path.GetDirectoryName(AppearanceStore.DefaultDirectory)!);
         if (root == null)
         {
             Appearance = new AppearanceStore();

@@ -4,10 +4,11 @@ using System.Globalization;
 namespace TORB;
 internal static class CssPageBuilder
 {
-    internal static CssPageSnapshot Build(TextPage page, AppearanceSettings settings, IReadOnlyList<(string Css, string? Media)> sheets, string documentUrl)
+    internal static CssPageSnapshot Build(TextPage page, AppearanceSettings settings, IReadOnlyList<(string Css, string? Media)> sheets, string documentUrl, PageResources? resources = null)
     {
         using var document = new HtmlParser().ParseDocument(page.SourceHtml ?? "");
         using var original = new HtmlParser().ParseDocument(page.OriginalSourceHtml ?? page.SourceHtml ?? "");
+        var search = YahooSearch.Find(page.Url, original, document);
         var allowed = original.QuerySelectorAll("img,video").Select(element => HtmlMediaReferences.Read(element, page.Url)?.Url).Where(url => url != null).ToHashSet(StringComparer.Ordinal);
         var media = document.QuerySelectorAll("img,video").ToDictionary(element => element, element => HtmlMediaReferences.Read(element, page.Url));
         foreach (var element in document.QuerySelectorAll("script,link,style,base,iframe,frame,object,embed,applet,svg,math,template,meta[http-equiv]")) element.Remove();
@@ -34,17 +35,33 @@ internal static class CssPageBuilder
         {
             var image = renderedImages[index];
             var source = media[image];
-            if (!settings.ShowPageImages || source == null || !allowed.Contains(source.Url) || images.Count >= 12) { image.Remove(); continue; }
+            if (!settings.ShowPageImages || source == null || !allowed.Contains(source.Url) || resources?.Allows(new Uri(source.Url), "Image") == false || images.Count >= 12) { image.Remove(); continue; }
             string resource = documentUrl + "/image/" + images.Count; images[resource] = source.Url;
             image.SetAttribute("src", resource); image.SetAttribute("loading", "lazy");
         }
         foreach (var video in document.QuerySelectorAll("video,audio,source"))
         {
-            if (!settings.ShowPageVideos || video.LocalName != "video" || videos.Count >= 4) { video.Remove(); continue; }
+            if (!settings.ShowPageVideos || video.LocalName != "video") { video.Remove(); continue; }
             var reference = media[video];
-            if (reference == null || !allowed.Contains(reference.Url)) { video.Remove(); continue; }
+            if (reference == null || !allowed.Contains(reference.Url) || resources?.Allows(new Uri(reference.Url), "Video") == false || videos.Count >= 4) { video.Remove(); continue; }
             var link = document.CreateElement("a"); link.SetAttribute("href", documentUrl + "/video/" + videos.Count); link.TextContent = "Play video · " + reference.Label;
             videos.Add(reference); video.Replace(link);
+        }
+        // The personalized feed reserves 25,000px while waiting for an external script.
+        // Offer the site's own news link only when the feed is still an empty skeleton.
+        if (new Uri(page.Url).IdnHost == "www.yahoo.co.jp" &&
+            document.QuerySelector("article#Stream") is { ParentElement: { } wrapper } stream &&
+            stream.QuerySelector("#qurireco [aria-busy=true]") != null && stream.QuerySelector("a[href]") == null &&
+            string.IsNullOrWhiteSpace(stream.QuerySelector("#qurireco")?.TextContent))
+        {
+            wrapper.SetAttribute("style", "min-height:0!important");
+            if (document.QuerySelector("a[href='https://news.yahoo.co.jp/']") is { } news)
+            {
+                var link = document.CreateElement("a");
+                link.SetAttribute("href", news.GetAttribute("href")!);
+                link.TextContent = "Yahoo!ニュースを開く";
+                stream.Replace(link);
+            }
         }
         if (page.SelectedSelector is { } selector)
         {
@@ -53,8 +70,9 @@ internal static class CssPageBuilder
             if (section != null) document.Body.AppendChild(section);
             else document.Body.TextContent = "The saved element was not found. Choose another section.";
         }
+        var searchEndpoint = search?.Enable(documentUrl);
         var policy = document.CreateElement("meta"); policy.SetAttribute("http-equiv", "Content-Security-Policy");
-        policy.SetAttribute("content", "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'");
+        policy.SetAttribute("content", "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action " + (searchEndpoint == null ? "'none'" : "'self'") + "; base-uri 'none'");
         document.Head!.Prepend(policy);
         var defaults = document.CreateElement("style");
         string color = settings.Mode == "dark" ? "#f0f0f0" : "#191b1e";
@@ -69,7 +87,7 @@ internal static class CssPageBuilder
             document.Head.AppendChild(style);
         }
         var overrides = document.CreateElement("style"); overrides.TextContent = CssReadingStyle.Build(settings); document.Head.AppendChild(overrides);
-        return new("<!doctype html>" + document.DocumentElement!.OuterHtml, images, videos);
+        return new("<!doctype html>" + document.DocumentElement!.OuterHtml, images, videos, searchEndpoint);
     }
     private static Uri? Resolve(string address, string? value) => Uri.TryCreate(new Uri(address), value, out var uri) ? uri : null;
 }

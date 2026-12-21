@@ -10,7 +10,7 @@ internal sealed class CssPageSession : IAsyncDisposable
     private readonly Dictionary<string, Task<RasterImageData>> images = [];
     private readonly List<IDisposable> streams = [];
     private bool isDisposed;
-    internal CssPageSession(TorWebClient transport) { media = new(transport); Token = lifetime.Token; }
+    internal CssPageSession(TorWebClient transport, PageResources? resources = null) { media = new(transport, resources); Token = lifetime.Token; }
     internal Task<RasterImageData> GetImageAsync(string source)
     {
         ObjectDisposedException.ThrowIf(isDisposed, this);

@@ -45,6 +45,7 @@ internal sealed partial class BrowserWindow : Window
         var tabs = BuildTabs(); Grid.SetRow(tabs, 1); root.Children.Add(tabs);
         scroll.Content = readerHost; Grid.SetRow(scroll, 2); root.Children.Add(scroll);
         Grid.SetRow(cssDocument.View, 2); root.Children.Add(cssDocument.View);
+        Grid.SetRow(resourcePanel, 2); root.Children.Add(resourcePanel);
         Grid.SetRowSpan(settingsPanel, 3); root.Children.Add(settingsPanel);
         root.KeyDown += (_, args) =>
         {
@@ -82,7 +83,8 @@ internal sealed partial class BrowserWindow : Window
         if (!runtime.IsReady) { displayedRoute = -1; RefreshStatus(); return; }
         displayedVersion = runtime.DocumentVersion; displayedRoute = runtime.RouteVersion;
         if (runtime.CurrentPage is not { } page) { address.Text = ""; Title = "TORB"; RefreshSite(); RefreshStatus(); return; }
-        document = new(page, runtime.CurrentTransport, ReaderAppearance(page), runtime.NavigateAsync);
+        BindResources(runtime.ActiveTab.Resources);
+        document = new(page, runtime.CurrentTransport, ReaderAppearance(page), runtime.NavigateAsync, runtime.ActiveTab.Resources);
         document.MediaChanged += RefreshStatus;
         document.View.Margin = new Thickness(24, 18, 24, 24);
         readerHost.Children.Add(document.View);
@@ -92,10 +94,12 @@ internal sealed partial class BrowserWindow : Window
         document.View.Loaded += (_, _) => { if (!isClosing && tab == runtime.ActiveTab && displayedVersion == runtime.DocumentVersion) RestoreScroll(); };
         RestoreScroll();
         ApplyTheme(); RefreshSite(); RefreshStatus();
-        if (page.IsCssEnabled && runtime.IsReady) _ = cssDocument.ShowAsync(page, runtime.CurrentTransport, CssAppearance, tab.ScrollOffset);
+        if (page.IsCssEnabled && runtime.IsReady) _ = cssDocument.ShowAsync(page, runtime.CurrentTransport, CssAppearance, tab.ScrollOffset, tab.Resources);
+        else OfferResources();
     }
     private void RetireDocument()
     {
+        BindResources(null);
         cssDocument.Clear(); scroll.Visibility = Visibility.Visible;
         if (document == null) return;
         readerHost.Children.Clear();

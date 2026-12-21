@@ -26,6 +26,7 @@ internal sealed partial class BrowserRuntime
                 preparedPage = prepared;
                 Options = RequestedOptions;
                 CurrentPage = visible;
+                ActiveTab.Resources = new(new Uri(prepared.Url), Storage.Domains);
                 ActiveTab.ScrollOffset = 0;
                 NavigationVersion++;
                 DocumentVersion++;

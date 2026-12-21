@@ -11,6 +11,31 @@ internal static class PreferencesTests
         Directory.CreateDirectory(root);
         try
         {
+            var domains = new DomainPermissionStore(root);
+            var current = new PageResources(new("https://news.yahoo.co.jp/"), domains);
+            var css = new Uri("https://s.yimg.jp/css/news.css?private=123");
+            Check(!current.Allows(css, "CSS") && current.Files.Single().Address == css, "undecided external CSS is listed before any download");
+            var allow = new Dictionary<string, bool?> { ["s.yimg.jp"] = true };
+            current.Apply(allow, false);
+            Check(current.Allows(css, "CSS") && !new DomainPermissionStore(root).Rules.Any(), "apply once remains in the current page");
+            current.Apply(allow, true);
+            var location = Path.Combine(root, "external-domains.json");
+            var next = new PageResources(new("https://example.com/"), new DomainPermissionStore(root));
+            Check(next.Allows(css, "CSS") && next.Allows(new("https://s.yimg.jp/a/photo.png"), "Image") &&
+                next.Allows(new("https://s.yimg.jp/b/movie.mp4"), "Video") && File.ReadAllText(location) == "{\"s.yimg.jp\":true}",
+                "saved host applies to new paths on another page after restart and contains no URL or query");
+            Check(!next.Allows(new("https://sub.s.yimg.jp/a.css"), "CSS") && !next.Allows(new("https://s.yimg.jp.example.com/"), "CSS") &&
+                !next.Allows(new("http://s.yimg.jp/"), "Image") && !next.Allows(new("https://s.yimg.jp/script.js"), "JS"),
+                "domain grants never extend to child hosts, other hosts, HTTP or scripts");
+            next.Apply(new Dictionary<string, bool?> { ["s.yimg.jp"] = false }, true);
+            var blocked = new PageResources(new("https://www.yahoo.co.jp/"), new DomainPermissionStore(root));
+            Check(!blocked.Allows(css, "CSS", true), "saved denial overrides a previously allowed CDN");
+            blocked.Apply(new Dictionary<string, bool?> { ["s.yimg.jp"] = null }, true);
+            Check(blocked.Allows(css, "CSS") && new DomainPermissionStore(root).Rules.Count == 0, "reset removes a saved override");
+            File.WriteAllText(location, "broken");
+            var broken = new DomainPermissionStore(root);
+            try { broken.Save(allow); throw new Exception("damaged permissions overwritten"); }
+            catch (InvalidDataException) { Check(broken.LoadFailed && File.ReadAllText(location) == "broken", "damaged permissions are preserved"); }
             string file = Path.Combine(root, "appearance.json");
             File.WriteAllText(file, "{\"Mode\":\"dark\",\"IsBackgroundMuted\":false,\"ShowPageImages\":false,\"ShowPageVideos\":true}");
             var store = new AppearanceStore(root);

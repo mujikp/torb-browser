@@ -34,3 +34,4 @@ CLAUDE.md
 .wix/
 
 __pycache__/
+external-domains.json

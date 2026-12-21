@@ -66,6 +66,7 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     internal void ClearPage()
     {
         Navigation.Stop(); RetiringPage?.Invoke();
+        ActiveTab.Resources = null;
         ActiveTab.ScrollOffset = 0;
         history.Clear(); historyIndex = -1;
         preparedPage = CurrentPage = null;

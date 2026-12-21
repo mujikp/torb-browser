@@ -18,7 +18,9 @@ internal sealed class VideoAssetCache
     internal int ObservedTaskFailures { get; private set; }
     internal int CleanupFailures { get; private set; }
     internal bool HasOperations { get { lock (gate) return operations.Any(task => !task.IsCompleted); } }
-    internal VideoAssetCache(TorWebClient transport) => this.transport = transport;
+    private readonly PageResources? resources;
+    internal VideoAssetCache(TorWebClient transport, PageResources? resources = null)
+    { this.transport = transport; this.resources = resources; }
     internal Task<string> GetVideoAsync(string source, CancellationToken cancellation)
     {
         var task = GetVideoCoreAsync(source, cancellation); Track(task); return task;
@@ -41,7 +43,7 @@ internal sealed class VideoAssetCache
         try
         {
             await downloadSlots.WaitAsync(deadline.Token).ConfigureAwait(false); hasDownloadSlot = true;
-            await transport.GetVideoFileAsync(new Uri(source), path, deadline.Token).ConfigureAwait(false);
+            await transport.GetVideoFileAsync(new Uri(source), path, deadline.Token, uri => resources?.Allows(uri, "Video") ?? true).ConfigureAwait(false);
             await Task.Run(() => Mp4Safety.ValidateLocalPlayback(path), deadline.Token).ConfigureAwait(false);
             deadline.Token.ThrowIfCancellationRequested();
             lock (gate)

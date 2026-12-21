@@ -23,7 +23,7 @@ internal sealed partial class BrowserWindow
         FrameworkElement[] controls = [logo, back, forward, reload, address, CommandAsync("Go", () => runtime.NavigateAsync(address.Text)), bookmarks, settings, connection];
         for (int index = 0; index < controls.Length; index++) { Grid.SetColumn(controls[index], index); navigation.Children.Add(controls[index]); }
         stop.Click += (_, _) => { runtime.Stop(); document?.StopMedia(); cssDocument.Stop(); };
-        statusGroup.Children.Add(feedback); statusGroup.Children.Add(stop); statusGroup.Children.Add(pageMediaFeedback); statusGroup.Children.Add(mediaFeedback);
+        statusGroup.Children.Add(Command("External files", ShowResources)); statusGroup.Children.Add(feedback); statusGroup.Children.Add(stop); statusGroup.Children.Add(pageMediaFeedback); statusGroup.Children.Add(mediaFeedback);
         statusGroup.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Children.Add(navigation);
         panel.Children.Add(BuildPageBar());

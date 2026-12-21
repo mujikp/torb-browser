@@ -17,6 +17,16 @@ internal static class PageExecutionTests
         using var network = new PageNetworkProbe();
         const string address = "https://example.com/page";
         const string html = "<style>@import url(https://external.invalid/site.css); @font-face{font-family:remote;src:url(https://external.invalid/font)} .article {color:rgb(230,20,40);font-size:24px;letter-spacing:2px;line-height:2;position:fixed;background-image:url(https://external.invalid/track)} .hidden{display:none}</style><article class='article' id='article'>ORIGINAL</article><p class='hidden'>CSS-HIDDEN</p><script>document.getElementById('article').textContent='JS-CONTENT';</script>";
+        const string form = "<form action='https://search.yahoo.co.jp/search'><input type=search name=p><input type=hidden name=id value=secret><button type=submit>Search</button></form>";
+        const string doc = "https://torb.invalid/snapshot";
+        var search = CssPageBuilder.Build(PageParser.Parse(form, "https://www.yahoo.co.jp/"), new(), [], doc);
+        Check(YahooSearch.Resolve(search.SearchEndpoint, doc, doc + "/search?p=a%26b") == "https://search.yahoo.co.jp/search?p=a%26b" &&
+            YahooSearch.Resolve(search.SearchEndpoint, doc, doc + "/search?p=a&extra=b") == null &&
+            YahooSearch.Resolve(search.SearchEndpoint, doc, doc + "/search?p=a&p=b") == null, "Yahoo search accepts one encoded query only");
+        Check(CssPageBuilder.Build(PageParser.Parse(form, "https://www.yahoo.co.jp.example.com/"), new(), [], doc).SearchEndpoint == null &&
+            CssPageBuilder.Build(PageParser.Parse(form.Replace("search.yahoo.co.jp","example.com"), "https://www.yahoo.co.jp/"), new(), [], doc).SearchEndpoint == null &&
+            CssPageBuilder.Build(PageParser.Parse(form, "https://www.yahoo.co.jp/") with { OriginalSourceHtml = "<p>No form</p>" }, new(), [], doc).SearchEndpoint == null,
+            "lookalikes, other endpoints and inserted forms cannot submit");
         var relative = PageParser.Parse("<a href='/target'>relative</a><img src='/image.png'>", address);
         Check(relative.Spans.Any(span => span.Link=="https://example.com/target") && relative.Spans.Any(span => span.Media?.Url=="https://example.com/image.png"), "native reader preserves the source URL for relative links and images");
         var original = PageParser.Parse(html, address);

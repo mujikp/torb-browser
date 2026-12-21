@@ -19,10 +19,10 @@ internal sealed partial class ReaderDocument : IAsyncDisposable
     internal event Action? MediaChanged;
     private void OnMediaChanged() => MediaChanged?.Invoke();
     private AppearanceSettings settings;
-    internal ReaderDocument(TextPage page, TorWebClient transport, AppearanceSettings settings, Func<string, Task> navigate)
+    internal ReaderDocument(TextPage page, TorWebClient transport, AppearanceSettings settings, Func<string, Task> navigate, PageResources? resources = null)
     {
         this.settings = settings;
-        media = new(transport);
+        media = new(transport, resources);
         View.FontFamily = LocalFonts.Resolve(settings.ReaderFont ?? page.BodyStyle?.FontFamily);
         View.FontSize = (settings.IsReaderSizeCustom ? settings.ReaderSize : (double?)page.BodyStyle?.FontSize ?? settings.ReaderSize) * 96 / 72;
         View.LineHeight = View.FontSize * (settings.IsReaderLineHeightCustom ? settings.ReaderLineHeight : (double?)page.BodyStyle?.LineHeight ?? settings.ReaderLineHeight);
@@ -34,6 +34,7 @@ internal sealed partial class ReaderDocument : IAsyncDisposable
         {
             if (span.Media is { } reference)
             {
+                if (resources?.Allows(new Uri(reference.Url), reference.Kind.ToString()) == false) continue;
                 var card = CreateMedia(reference);
                 if (card != null) content.Add((new InlineUIContainer { Child = card }, reference.Kind));
                 continue;

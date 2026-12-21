@@ -125,12 +125,14 @@ internal sealed partial class BrowserWindow
         if (refreshText && runtime.CurrentPage is { IsCssEnabled: false } page)
         {
             double offset = scroll.VerticalOffset;
-            RetireDocument(); document = new(page, runtime.CurrentTransport, next, runtime.NavigateAsync);
+            RetireDocument(); BindResources(runtime.ActiveTab.Resources);
+            document = new(page, runtime.CurrentTransport, next, runtime.NavigateAsync, runtime.ActiveTab.Resources);
             document.MediaChanged += RefreshStatus;
             document.View.Margin = new Thickness(24, 18, 24, 24); readerHost.Children.Add(document.View);
             scroll.ChangeView(null, offset, null, true);
         }
         ApplyTheme();
+        if (runtime.CurrentPage?.IsCssEnabled == false) OfferResources();
         if (runtime.CurrentPage is { IsCssEnabled: true } && (refreshText ||
             previousAppearance.PreferTransparentBackground != next.PreferTransparentBackground ||
             previousAppearance.PageTransparency != next.PageTransparency || previousAppearance.MenuOpacity != next.MenuOpacity || previousAppearance.Mode != next.Mode || previousAppearance.ShowPageImages != next.ShowPageImages || previousAppearance.ShowPageVideos != next.ShowPageVideos || previousAppearance.AllowCssStylesheets != next.AllowCssStylesheets))
@@ -165,6 +167,7 @@ internal sealed partial class BrowserWindow
         var paper = document?.ReadColor("background") ?? Microsoft.UI.Colors.Transparent;
         if (Appearance.PreferTransparentBackground && paper.A != 0)
             paper.A = isReadingPriority ? (byte)(255 * (1 - (Appearance.PageTransparency ?? 1 - Appearance.MenuOpacity))) : (byte)0;
+        resourcePanel.Background = root.Background;
         readerHost.Background = new SolidColorBrush(paper);
         document?.SetReadingPriority(isReadingPriority);
         if (readingPriority != null) readingPriority.Content = T(isReadingPriority ? "Background focus" : "Reading focus");

@@ -17,6 +17,8 @@ namespace TORB;
 
 public sealed partial class TorWebClient : IDisposable
 {
+    // A fixed compatibility string avoids sending the installed runtime build or a per-device identifier.
+    private const string YAHOO_DESKTOP_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0 TORB/0.3";
     public const int MaxBytes = 4 * 1024 * 1024;
     private readonly ConcurrentDictionary<string, HttpClient> clients = new(StringComparer.OrdinalIgnoreCase);
     private readonly int? port;
@@ -132,6 +134,8 @@ public sealed partial class TorWebClient : IDisposable
             if (!UrlPolicy.Allowed(uri) || allowTarget?.Invoke(uri) == false) throw new InvalidDataException("このアドレスへの接続は禁止しています。");
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Accept.ParseAdd(accept);
+            if (accept.StartsWith("text/html", StringComparison.Ordinal) && uri.IdnHost is "www.yahoo.co.jp" or "search.yahoo.co.jp" or "news.yahoo.co.jp")
+                request.Headers.UserAgent.ParseAdd(YAHOO_DESKTOP_AGENT);
             request.Headers.CacheControl = new() { NoCache = true, NoStore = true };
             var response = await ClientFor(uri).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and <= 399 && response.Headers.Location is { } next)

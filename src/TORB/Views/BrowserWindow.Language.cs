@@ -3,6 +3,13 @@ internal sealed partial class BrowserWindow
 {
     private static readonly IReadOnlyDictionary<string, string> Japanese = new Dictionary<string, string>
     {
+        ["Saved"] = "保存済み", ["This page only"] = "今回のみ", ["Allowed by default"] = "既定で許可",
+        ["External files"] = "外部ファイル", ["Default permissions"] = "既定に戻す（未許可なら確認）",
+        ["Allow domain"] = "このドメインを許可", ["Block domain"] = "このドメインを拒否",
+        ["Apply once"] = "今回だけ適用", ["Save and apply"] = "保存して適用", ["JS blocked"] = "JS（遮断中）",
+        ["No external files"] = "外部ファイルはありません", ["Could not read saved permissions"] = "保存した許可設定を読み込めませんでした",
+        ["Could not save permissions"] = "許可設定を保存できませんでした",
+        ["Allow HTTPS files on this exact host. Saved choices apply across sites. Media switches still apply. External JS stays blocked."] = "許可は同じドメインの全パスに適用します。保存すると次回から他のページでも有効です。画像・動画の設定は維持します。外部JSは遮断します。",
         ["Prefer local background over site colors"] = "サイトの背景色より端末の背景を優先する", ["Page transparency (%)"] = "ページの透過率 (%)",
         ["New tab"] = "新しいタブ", ["Close tab"] = "タブを閉じる", ["Remove this bookmark"] = "このお気に入りを削除",
         ["Reload"] = "再読み込み", ["Allow HTTPS stylesheets from other hosts"] = "他のホストからのHTTPS CSS取得を許可する",

@@ -9,7 +9,7 @@ internal sealed partial class CssDocumentView : IAsyncDisposable
     private readonly CssViewEnvironment environment = new();
     // Switching back to a retained page must not download its styles again. Reload creates a new TextPage.
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextPage, CachedStyles> styles = new();
-    private sealed record CachedStyles(TorWebClient Transport, bool AllowOtherHosts, List<(string Css, string? Media)> Sheets, Uri[] Sources);
+    private sealed record CachedStyles(TorWebClient Transport, bool AllowOtherHosts, List<(string Css, string? Media)> Sheets, Uri[] Sources, PageResources? Resources, (long, long) Version);
     private readonly Func<string, Task> navigate;
     private readonly Func<Task> reload;
     private readonly Func<PageMediaReference, CancellationToken, Task> play;
@@ -72,31 +72,38 @@ internal sealed partial class CssDocumentView : IAsyncDisposable
         if (isDisposed || owned == null) return;
         if (owned.Snapshot is { } snapshot && uri.StartsWith(owned.Url + "/video/", StringComparison.Ordinal) && int.TryParse(uri[(owned.Url.Length + 7)..], out int index) && index >= 0 && index < snapshot.Videos.Count)
         { await play(snapshot.Videos[index], owned.Token); return; }
+        if (uri.StartsWith(owned.Url + "/search?", StringComparison.Ordinal))
+        {
+            var destination = YahooSearch.Resolve(owned.Snapshot?.SearchEndpoint, owned.Url, uri);
+            if (destination != null) await navigate(destination);
+            return;
+        }
         if (uri == owned.Url) await reload();
         else if (uri.StartsWith("https:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) await navigate(uri);
     }
-    internal async Task ShowAsync(TextPage page, TorWebClient transport, AppearanceSettings appearance, double offset = 0)
+    internal async Task ShowAsync(TextPage page, TorWebClient transport, AppearanceSettings appearance, double offset = 0, PageResources? resources = null)
     {
         if (isDisposed) return;
         Clear(); Warning = null; StylesheetSources = [];
-        var owned = session = new(transport);
+        var owned = session = new(transport, resources);
         using var operation = Rendering.Begin(TimeSpan.FromSeconds(90), owned.Token);
         try
         {
             View.Opacity = 0;
             View.Visibility = Visibility.Visible;
             await operation.RunAsync(async _ => { await (initialization ??= InitializeAsync()); return true; });
-            if (!styles.TryGetValue(page, out var cached) || cached.Transport != transport || cached.AllowOtherHosts != appearance.AllowCssStylesheets)
+            var permissions = resources?.Version ?? default;
+            if (!styles.TryGetValue(page, out var cached) || cached.Resources != resources || cached.Version != permissions || cached.Transport != transport || cached.AllowOtherHosts != appearance.AllowCssStylesheets)
             {
-                var loader = new StylesheetLoader(new Uri(page.Url), appearance.AllowCssStylesheets, transport);
+                var loader = new StylesheetLoader(new Uri(page.Url), appearance.AllowCssStylesheets, transport, resources);
                 var sheets = await operation.RunAsync(token => Task.Run(() => loader.LoadAsync(page, token), token));
                 if (owned != session || isDisposed) return;
                 Warning = loader.Warning;
-                cached = new(transport, appearance.AllowCssStylesheets, sheets, loader.Sources.ToArray());
+                cached = new(transport, appearance.AllowCssStylesheets, sheets, loader.Sources.ToArray(), resources, permissions);
                 if (Warning == null) styles.AddOrUpdate(page, cached);
             }
             StylesheetSources = cached.Sources;
-            owned.Snapshot = await operation.RunAsync(token => Task.Run(() => CssPageBuilder.Build(page, appearance, cached.Sheets, owned.Url), token));
+            owned.Snapshot = await operation.RunAsync(token => Task.Run(() => CssPageBuilder.Build(page, appearance, cached.Sheets, owned.Url, resources), token));
             operation.Token.ThrowIfCancellationRequested();
             if (owned != session || isDisposed) return;
             var completion = loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);

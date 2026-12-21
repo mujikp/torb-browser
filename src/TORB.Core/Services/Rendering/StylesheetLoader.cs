@@ -4,7 +4,7 @@ using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 namespace TORB;
 
-internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebClient transport)
+internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebClient transport, PageResources? resources = null)
 {
     private const int MAX_FILES = 8, MAX_DEPTH = 4, MAX_TOTAL = 2 * CssStylePolicy.MAX_CSS_BYTES;
     private readonly Dictionary<Uri, (string Css, Uri Url)> files = [];
@@ -12,7 +12,7 @@ internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebCli
     private readonly HashSet<Uri> importing = [];
     internal string? Warning { get; private set; }
     internal IEnumerable<Uri> Sources => files.Values.Select(file => file.Url);
-    internal bool Allows(Uri target) => UrlPolicy.Allowed(target) &&
+    internal bool Allows(Uri target) => resources?.Allows(target, "CSS", allowOtherHosts) ?? UrlPolicy.Allowed(target) &&
         (allowOtherHosts || page.IdnHost.Equals(target.IdnHost, StringComparison.OrdinalIgnoreCase) ||
          page.IdnHost == "www.yahoo.co.jp" && target.IdnHost == "s.yimg.jp");
 
@@ -21,6 +21,9 @@ internal sealed class StylesheetLoader(Uri page, bool allowOtherHosts, TorWebCli
         // Only the captured HTML may select network resources, even after a script replaces the entire head.
         using var html = new HtmlParser(new HtmlParserOptions { IsScripting = source.IsScriptEnabled }).ParseDocument(source.OriginalSourceHtml ?? source.SourceHtml ?? "");
         var origin = Uri.TryCreate(page, html.QuerySelector("base[href]")?.GetAttribute("href"), out var declared) ? declared : page;
+        if (resources != null)
+            foreach (var element in html.QuerySelectorAll("script[src]"))
+                if (Uri.TryCreate(origin, element.GetAttribute("src"), out var script)) resources.Allows(script, "JS");
         var result = new List<(string, string?)>();
         foreach (var element in html.QuerySelectorAll("style,link[rel][href]"))
         {

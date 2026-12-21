@@ -4,6 +4,7 @@ internal sealed class BrowserTab
 {
     internal List<string> History { get; } = [];
     internal int HistoryIndex { get; set; } = -1;
+    internal PageResources? Resources { get; set; }
     internal TextPage? Prepared { get; set; }
     internal TextPage? Page { get; set; }
     internal PageExecutionOptions Options { get; set; } = new(false, false);
