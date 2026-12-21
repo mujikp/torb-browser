@@ -17,6 +17,7 @@ internal static class BrowserRuntimeTests
         try
         {
             await VerifyNavigation(root);
+            await VerifyTabs(root);
             await VerifyDeadline(Path.Combine(root, "deadline"));
             await VerifyReview(Path.Combine(root, "review"));
             await VerifyPreparationErrors(Path.Combine(root, "preparation-errors"));
@@ -27,6 +28,35 @@ internal static class BrowserRuntimeTests
             Console.WriteLine($"RESULT {passed} browser runtime integration checks passed");
         }
         finally { Directory.Delete(root, true); }
+    }
+    private static async Task VerifyTabs(string root)
+    {
+        var late = new TaskCompletionSource<TextPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, _) =>
+            uri.AbsolutePath == "/slow" ? late.Task : Task.FromResult(Page(uri.AbsolutePath[1..])));
+        var first = runtime.ActiveTab;
+        await runtime.NavigateAsync("https://example.com/first");
+        await runtime.NavigateAsync("https://example.com/second");
+        await runtime.SetExecutionAsync(new(true, true));
+        runtime.SelectSection("#content");
+        first.ScrollOffset = 450;
+        var pending = runtime.NavigateAsync("https://example.com/slow");
+        runtime.AddTab();
+        var second = runtime.ActiveTab;
+        Check(!runtime.CanGoBack && runtime.CurrentPage == null && !runtime.Options.IsCssEnabled, "new tab starts with separate history and options");
+        await runtime.NavigateAsync("https://example.com/third");
+        late.SetResult(Page("late"));
+        await pending;
+        Check(runtime.CurrentPage?.Title == "third" && !runtime.CanGoBack, "old response cannot overwrite a different tab");
+        runtime.SwitchTab(first);
+        Check(runtime.CurrentPage?.SelectedSelector == "#content" && runtime.ActiveTab.ScrollOffset == 450 && runtime.Options.IsScriptEnabled, "tab preserves section, scroll and script state");
+        await runtime.GoBackAsync();
+        runtime.SwitchTab(second);
+        Check(runtime.CurrentPage?.Title == "third" && !runtime.CanGoForward, "history navigation stays in its tab");
+        runtime.CloseTab(second);
+        Check(runtime.ActiveTab == first && runtime.CanGoForward, "closing active tab returns to retained history");
+        runtime.CloseTab(first);
+        Check(runtime.Tabs.Count == 1 && runtime.CurrentPage == null, "closing last tab leaves an empty page");
     }
     private static async Task VerifyPreparationErrors(string root)
     {

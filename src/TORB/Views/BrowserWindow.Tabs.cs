@@ -22,7 +22,7 @@ internal sealed partial class BrowserWindow
         var page = Row();
         page.Children.Add(CommandAsync("Read section", ChooseSectionAsync));
         page.Children.Add(CommandAsync("Code view", ShowSourceAsync));
-        readingPriority = Command("Background focus", () => { isReadingPriority = !isReadingPriority; ApplyTheme(); });
+        readingPriority = CommandAsync("Background focus", async () => { isReadingPriority = !isReadingPriority; ApplyTheme(); await RefreshCssAppearanceAsync(); });
         page.Children.Add(readingPriority);
         images = Command("Images OFF", async () => await UpdateAppearanceAsync(Appearance with { ShowPageImages = !Appearance.ShowPageImages }));
         videos = Command("Videos OFF", async () => await UpdateAppearanceAsync(Appearance with { ShowPageVideos = !Appearance.ShowPageVideos }));

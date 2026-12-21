@@ -75,18 +75,24 @@ internal sealed partial class BrowserWindow : Window
     private Button CommandAsync(string text, Func<Task> execute) => Command(text, async () => await execute());
     private void RefreshPage()
     {
+        RefreshPageTabs();
         if (runtime.DocumentVersion == displayedVersion && runtime.RouteVersion == displayedRoute) { RefreshStatus(); return; }
         if (displayedNavigation != runtime.NavigationVersion) { selectedLabel = null; displayedNavigation = runtime.NavigationVersion; }
-        RetireDocument(); displayedVersion = runtime.DocumentVersion; displayedRoute = runtime.RouteVersion;
+        RetireDocument();
+        if (!runtime.IsReady) { displayedRoute = -1; RefreshStatus(); return; }
+        displayedVersion = runtime.DocumentVersion; displayedRoute = runtime.RouteVersion;
         if (runtime.CurrentPage is not { } page) { address.Text = ""; Title = "TORB"; RefreshSite(); RefreshStatus(); return; }
         document = new(page, runtime.CurrentTransport, ReaderAppearance(page), runtime.NavigateAsync);
         document.MediaChanged += RefreshStatus;
         document.View.Margin = new Thickness(24, 18, 24, 24);
         readerHost.Children.Add(document.View);
         address.Text = page.Url; Title = page.Title + " · TORB";
-        scroll.ChangeView(null, 0, null, true);
+        var tab = runtime.ActiveTab;
+        void RestoreScroll() => scroll.ChangeView(null, tab.ScrollOffset, tab.Zoom, true);
+        document.View.Loaded += (_, _) => { if (!isClosing && tab == runtime.ActiveTab && displayedVersion == runtime.DocumentVersion) RestoreScroll(); };
+        RestoreScroll();
         ApplyTheme(); RefreshSite(); RefreshStatus();
-        if (page.IsCssEnabled) _ = cssDocument.ShowAsync(page, runtime.CurrentTransport, Appearance);
+        if (page.IsCssEnabled && runtime.IsReady) _ = cssDocument.ShowAsync(page, runtime.CurrentTransport, CssAppearance, tab.ScrollOffset);
     }
     private void RetireDocument()
     {
@@ -94,6 +100,7 @@ internal sealed partial class BrowserWindow : Window
         if (document == null) return;
         readerHost.Children.Clear();
         var previous = document; document = null; previous.MediaChanged -= RefreshStatus;
+        retiredDocuments.RemoveAll(task => task.IsCompletedSuccessfully);
         retiredDocuments.Add(previous.DisposeAsync().AsTask());
     }
     private void RefreshStatus()

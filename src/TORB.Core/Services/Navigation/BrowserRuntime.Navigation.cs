@@ -26,6 +26,7 @@ internal sealed partial class BrowserRuntime
                 preparedPage = prepared;
                 Options = RequestedOptions;
                 CurrentPage = visible;
+                ActiveTab.ScrollOffset = 0;
                 NavigationVersion++;
                 DocumentVersion++;
                 if (historyTarget is { } target) historyIndex = target;

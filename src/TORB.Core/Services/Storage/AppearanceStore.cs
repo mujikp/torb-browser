@@ -41,6 +41,8 @@ public sealed class AppearanceStore
             !double.IsFinite(value.ReaderSpacing) || value.ReaderSpacing is < -2 or > 20 ||
             !double.IsFinite(value.ReaderLineHeight) || value.ReaderLineHeight is < 1 or > 3)
             throw new InvalidDataException("Invalid language or reading preferences.");
+        if (value.PageTransparency is { } transparency && (!double.IsFinite(transparency) || transparency is < 0 or > 1))
+            throw new InvalidDataException("Invalid page transparency.");
         if (value.Mode is not ("light" or "dark" or "sepia") || !double.IsFinite(value.MenuOpacity) || value.MenuOpacity < 0 || value.MenuOpacity > .98)
             throw new InvalidDataException("外観設定を読み込めません。");
         if (!double.IsFinite(value.HoldSeconds) || value.HoldSeconds < 1 || value.HoldSeconds > 3600 || !double.IsFinite(value.FadeSeconds) || value.FadeSeconds < .1 || value.FadeSeconds > 30 || (value.SlideshowFolder != null && !Path.IsPathRooted(value.SlideshowFolder)) || (value.VideoFolder != null && !Path.IsPathRooted(value.VideoFolder)) || (value.VideoFolder != null && value.SlideshowFolder != null))

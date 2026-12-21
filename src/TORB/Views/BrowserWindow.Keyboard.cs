@@ -13,6 +13,8 @@ internal sealed partial class BrowserWindow
             root.KeyboardAccelerators.Add(shortcut);
         }
         void Zoom(float multiplier) => scroll.ChangeView(null, null, Math.Clamp(scroll.ZoomFactor * multiplier, .5f, 3f));
+        Add(VirtualKey.T, async () => await ChangeTabAsync(runtime.AddTab));
+        Add(VirtualKey.W, async () => await ChangeTabAsync(() => runtime.CloseTab(runtime.ActiveTab)));
         Add(VirtualKey.R, async () => await runtime.ReloadAsync());
         Add(VirtualKey.F5, async () => await runtime.ReloadAsync(), VirtualKeyModifiers.None);
         Add(VirtualKey.Left, async () => await runtime.GoBackAsync(), VirtualKeyModifiers.Menu);

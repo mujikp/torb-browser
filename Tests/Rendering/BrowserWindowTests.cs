@@ -11,13 +11,13 @@ internal static class BrowserWindowTests
         string directory=Path.Combine(Path.GetTempPath(), "TORB-window-"+Guid.NewGuid().ToString("N"));
         var checks=new List<string>(); int fetches=0;
         var runtime=new BrowserRuntime(new BrowserStorage(directory), (uri, token) =>
-        { fetches++; return Task.FromResult(PageParser.Parse("<style>main{display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
+        { fetches++; return Task.FromResult(PageParser.Parse("<title>Tab test</title><style>main{height:2400px;display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
         var window=new BrowserWindow(runtime);
         var root=(Grid)window.Content;
         IEnumerable<DependencyObject> Walk(DependencyObject node)
         {
             yield return node;
-            var children=node switch { Panel panel => panel.Children.Cast<DependencyObject>(), Pivot pivot => pivot.Items.Cast<DependencyObject>(), PivotItem item when item.Content is DependencyObject child => new[]{child}, _ => [] };
+            var children=node switch { ScrollViewer viewer when viewer.Content is DependencyObject nested => new[]{nested}, Panel panel => panel.Children.Cast<DependencyObject>(), Pivot pivot => pivot.Items.Cast<DependencyObject>(), PivotItem item when item.Content is DependencyObject child => new[]{child}, _ => [] };
             foreach(var child in children) foreach(var descendant in Walk(child)) yield return descendant;
         }
         var all=Walk(root).ToArray();
@@ -51,8 +51,23 @@ internal static class BrowserWindowTests
             Invoke(js);
             await Until(() => runtime.CurrentPage?.IsScriptEnabled == false && all.OfType<TextBlock>().Any(text => text.Text == "DONE"));
             Check(js.Content as string == "JS OFF" && await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('p').textContent") == "\"First\"", "JS OFF restores original DOM and clears the warning");
+            await view.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", """{"width":800,"height":600,"deviceScaleFactor":1,"mobile":false}""");
+            await view.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0,540)");
+            var first = runtime.ActiveTab;
+            Invoke(Find("☆ Bookmark this page"));
+            await Until(() => runtime.Storage.Bookmarks.Items.Count == 1);
+            Invoke(Find("+"));
+            await Until(() => runtime.Tabs.Count == 2 && !reload.IsEnabled);
+            Check(first.ScrollOffset == 540, "adding a tab records the actual CSS scroll offset");
+            var saved = Walk(root).OfType<Button>().First(button => button.Content is TextBlock { Text: "Tab test" });
+            Invoke(saved);
+            await Until(() => runtime.CurrentPage?.Title == "Tab test" && reload.IsEnabled);
+            Check(fetches == 3 && !runtime.Options.IsCssEnabled, "persistent bookmark bar opens in the active tab");
+            Invoke(Walk(root).OfType<Button>().Last(button => button.Content as string == "×"));
+            await Until(() => runtime.ActiveTab == first && view.Visibility == Visibility.Visible && view.Opacity == 1);
+            Check(await view.CoreWebView2.ExecuteScriptAsync("window.scrollY") == "540" && fetches == 3, "closing a tab restores the CSS page and scroll without fetching HTML again");
             Invoke(css); await Until(()=>runtime.CurrentPage?.IsCssEnabled==false && view.Visibility==Visibility.Collapsed);
-            Check(css.Content as string=="CSS OFF" && fetches==2, "actual CSS OFF returns to the native reader without another page fetch");
+            Check(css.Content as string=="CSS OFF" && fetches==3, "actual CSS OFF returns to the native reader without another page fetch");
         }
         finally { await window.CloseResourcesAsync(); window.Close(); if(Directory.Exists(directory))Directory.Delete(directory,true); }
         return checks;

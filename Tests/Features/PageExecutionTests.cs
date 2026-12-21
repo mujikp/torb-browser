@@ -23,9 +23,20 @@ internal static class PageExecutionTests
         Check(Body(original).Contains("ORIGINAL") && Body(original).Contains("CSS-HIDDEN"), "default display executes neither CSS nor JS");
         var css = await PageExecution.PrepareAsync(original, new(true, false), CancellationToken.None);
         Check(css.IsCssEnabled && !css.IsScriptEnabled && css.SourceHtml!.Contains(".article"), "CSS ON retains the captured stylesheet for the standard layout engine");
-        var snapshot = CssPageBuilder.Build(css, new(), [], "https://torb.invalid/test");
+        using var transport = new TorWebClient((int?)null);
+        var loader = new StylesheetLoader(new Uri(address), false, transport);
+        var snapshot = CssPageBuilder.Build(css, new(), await loader.LoadAsync(css, CancellationToken.None), "https://torb.invalid/test");
         Check(snapshot.Html.Contains("display:none") && snapshot.Html.Contains("position:fixed"), "CSS layout and visibility rules reach the standard renderer");
         Check(!snapshot.Html.Contains("@import") && !snapshot.Html.Contains("@font-face") && !snapshot.Html.Contains("background-image") && !snapshot.Html.Contains("<script"), "CSS snapshot strips network resources and script elements before rendering");
+        var styles = PageParser.Parse("""
+            <style>p{color:red}</style><link rel="stylesheet" href="https://cdn.example.com/site.css">
+            <style media="print">p{color:blue}</style><p>Original</p>
+            <script>document.head.innerHTML='<style>@import "/leak.css";</style>'</script>
+            """, address);
+        var changed = await PageExecution.PrepareAsync(styles, new(true, true), CancellationToken.None);
+        var sheets = await loader.LoadAsync(changed, CancellationToken.None);
+        Check(sheets.Count == 2 && sheets[1].Media == "print" && loader.Warning == "css.host.blocked" &&
+              !sheets.Any(item => item.Css.Contains("leak")), "JS head replacement cannot change stylesheet order, media or network destinations");
         var plain = await PageExecution.PrepareAsync(css, new(false, false), CancellationToken.None);
         Check(Body(plain).Contains("CSS-HIDDEN") && !plain.IsCssEnabled, "CSS OFF restores captured HTML without fetching again");
         var scripted = await PageExecution.PrepareAsync(original, new(false, true), CancellationToken.None);

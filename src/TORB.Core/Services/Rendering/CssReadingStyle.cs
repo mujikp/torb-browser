@@ -16,6 +16,15 @@ internal static class CssReadingStyle
             string selector = pair.Key switch { "text" => "body,body *:not(a)", "background" => "html,body", "strong" => "strong,b,em,mark", "link" => "a", _ => pair.Key };
             rules.Add(selector + "{" + (pair.Key=="background" ? "background-color:" : "color:") + pair.Value + "!important}");
         }
+        if (settings.PreferTransparentBackground)
+        {
+            var tint = settings.ReaderColors.GetValueOrDefault("background") ??
+                (settings.Mode == "dark" ? "#181b20" : settings.Mode == "sepia" ? "#f5ebd2" : "#ffffff");
+            double opacity = settings.PageTransparency is { } transparency ? 1 - transparency : settings.MenuOpacity;
+            string alpha = ((byte)Math.Round(opacity * 255)).ToString("X2", CultureInfo.InvariantCulture);
+            // Important rules in a layer outrank unlayered site rules without fading text or links.
+            rules.Add("@layer torb{html:root{background:" + tint + alpha + "!important}body,body *,*::before,*::after{background:transparent!important}}");
+        }
         return string.Join('\n', rules);
     }
     private static string Quote(string value) => "\"" + string.Concat(value.Select(character => character is '\\' or '\"' or '<' or '>' or '\n' or '\r' ? "\\" + ((int)character).ToString("x", CultureInfo.InvariantCulture) + " " : character.ToString())) + "\"";

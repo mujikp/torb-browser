@@ -33,6 +33,24 @@ internal static class CssRenderingTests
             checks.AddRange(await CssPointerTests.Run(view, () => links));
             view.View.CoreWebView2.Reload(); await Task.Delay(100);
             Check(reloads==1, "engine reload routes to the production fresh-fetch handler exactly once");
+            var colored = PageParser.Parse("<style>body{margin:0;background:white!important}section{height:110px;background:red}</style>" +
+                string.Concat(Enumerable.Range(0,60).Select(i => $"<section style='background:blue!important'>Line {i}</section>")), "https://example.com/") with { IsCssEnabled=true };
+            await view.ShowAsync(colored, transport, new() { PageTransparency = .6 });
+            await view.View.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", """{"width":800,"height":600,"deviceScaleFactor":1,"mobile":false}""");
+            Check(view.View.DefaultBackgroundColor.A == 0 && view.View.Opacity == 1 &&
+                await view.InspectAsync("getComputedStyle(document.documentElement).backgroundColor") == "\"rgba(255, 255, 255, 0.4)\"" &&
+                await view.InspectAsync("getComputedStyle(document.querySelector('section')).backgroundColor") == "\"rgba(0, 0, 0, 0)\"",
+                "CSS background transparency overrides site and inline fills without reducing text opacity");
+            for (int i = 0; i < 60; i++)
+            {
+                int y = (i * 347) % 5700;
+                if (await view.InspectAsync($"scrollTo(0,{y});scrollY==={y} && [10,250,550].every(y=>document.elementFromPoint(70,y)?.tagName==='SECTION')") != "true")
+                    throw new Exception("Empty or stale CSS scroll layout at " + y);
+            }
+            checks.Add("60 rapid scroll steps retain content at three viewport heights");
+            await view.ShowAsync(colored, transport, new() { PreferTransparentBackground = false });
+            Check(await view.InspectAsync("getComputedStyle(document.querySelector('section')).backgroundColor") == "\"rgb(0, 0, 255)\"",
+                "turning transparency off restores the site fill");
             var old = view.ShowAsync(page, transport, new());
             var latest = PageParser.Parse("<style>p{font-size:30px}</style><p id='latest'>Latest</p>", "https://example.com/latest") with { IsCssEnabled=true };
             await view.ShowAsync(latest, transport, new()).WaitAsync(TimeSpan.FromSeconds(20)); await old;

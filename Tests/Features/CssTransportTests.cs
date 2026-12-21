@@ -26,32 +26,48 @@ internal static class CssTransportTests
             var serving = ServeAsync(listener, certificate, headers, deadline.Token);
             using var transport = new TorWebClient(((IPEndPoint)listener.LocalEndpoint).Port, certificate);
             var address = new Uri("https://fixture.example.com/site.css");
-            for (int index = 0; index < 5; index++)
+            var loader = new StylesheetLoader(address, false, transport);
+            for (int index = 0; index < 6; index++)
             {
                 if (index is 0 or 4)
                 {
-                    if (!((await transport.GetStylesheetAsync(address, deadline.Token)).Contains("display:grid"))) throw new Exception("CSS body was not fetched through production SOCKS/TLS transport");
+                    if (!((await transport.GetStylesheetAsync(address, loader.Allows, deadline.Token)).Css.Contains("display:grid"))) throw new Exception("CSS body was not fetched through production SOCKS/TLS transport");
                 }
                 else
                 {
                     bool wasRejected = false;
-                    try { await transport.GetStylesheetAsync(address, deadline.Token); }
+                    try { await transport.GetStylesheetAsync(address, loader.Allows, deadline.Token); }
                     catch (InvalidDataException) { wasRejected = true; }
                     if (!wasRejected) throw new Exception("Unsafe stylesheet response accepted: " + index);
                 }
             }
+            var page = PageParser.Parse("""
+                <style>p{color:red}</style><link rel="stylesheet" media="screen" href="/start.css">
+                <style>p{color:blue}</style><p>test</p><script>document.head.innerHTML=''</script>
+                """, address.AbsoluteUri);
+            var prepared = await PageExecution.PrepareAsync(page, new(true, true), deadline.Token);
+            var sheets = await loader.LoadAsync(prepared, deadline.Token);
             await serving;
-            if (headers.Count != 5 || headers.Any(header => header.Contains("\r\nCookie:", StringComparison.OrdinalIgnoreCase) || header.Contains("\r\nReferer:", StringComparison.OrdinalIgnoreCase) || header.Contains("\r\nOrigin:", StringComparison.OrdinalIgnoreCase) || !header.Contains("Accept: text/css", StringComparison.OrdinalIgnoreCase))) throw new Exception("CSS transport leaked context headers or used an incorrect media type");
+            if (sheets.Count != 3 || sheets[1].Media != "screen" || !sheets[1].Css.Contains("@media print") ||
+                !sheets[1].Css.Contains("display:grid") || !headers.Last().StartsWith("GET /styles/child.css ") ||
+                loader.Warning != "css.host.blocked") throw new Exception("Redirect, import scope, media or cascade mismatch");
+            Console.WriteLine("PASS original stylesheet order, media and relative import after redirect survive JS head replacement");
+            var yahoo = new StylesheetLoader(new("https://www.yahoo.co.jp/"), false, transport);
+            if (!yahoo.Allows(new("https://s.yimg.jp/main.css")) || loader.Allows(new("https://s.yimg.jp/main.css")) ||
+                yahoo.Allows(new("https://s.yimg.jp.other.com/")) || yahoo.Allows(new("https://news.yahoo.co.jp/")) ||
+                yahoo.Allows(new("http://s.yimg.jp/"))) throw new Exception("Stylesheet permission scope mismatch");
+            Console.WriteLine("PASS exact host exception and cross-host redirect refusal");
+            if (headers.Count != 9 || headers.Any(header => header.Contains("\r\nCookie:", StringComparison.OrdinalIgnoreCase) || header.Contains("\r\nReferer:", StringComparison.OrdinalIgnoreCase) || header.Contains("\r\nOrigin:", StringComparison.OrdinalIgnoreCase) || !header.Contains("Accept: text/css", StringComparison.OrdinalIgnoreCase))) throw new Exception("CSS transport leaked context headers or used an incorrect media type");
             Console.WriteLine("PASS production stylesheet fetch traverses actual local SOCKS and TLS without destination DNS");
             Console.WriteLine("PASS stylesheet transport rejects wrong MIME type, excess length and HTTP redirects");
             Console.WriteLine("PASS repeated stylesheet responses cannot enable cookies, Referer or Origin");
-            Console.WriteLine("RESULT 3 stylesheet transport checks passed; no external connection or trust-store changes");
+            Console.WriteLine("RESULT 5 stylesheet transport checks passed; no external connection or trust-store changes");
         }
         finally { deadline.Cancel(); listener.Stop(); }
     }
     private static async Task ServeAsync(TcpListener listener, X509Certificate2 certificate, List<string> headers, CancellationToken token)
     {
-        for (int index = 0; index < 5; index++)
+        for (int index = 0; index < 9; index++)
         {
             using var client = await listener.AcceptTcpClientAsync(token);
             var stream = client.GetStream(); var prefix = new byte[2]; await stream.ReadExactlyAsync(prefix, token);
@@ -71,15 +87,17 @@ internal static class CssTransportTests
                 if (header.Length > 8192) throw new Exception("Oversized fixture request");
             }
             headers.Add(header.ToString());
-            string body = "main{display:grid}";
+            string body = index == 7 ? "@import 'child.css' print; @import 'https://cdn.example.com/deny.css'; p{display:flex}" : "main{display:grid}";
             string response = index switch
             {
                 1 => "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 0\r\n",
                 2 => "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 3000000\r\n",
                 3 => "HTTP/1.1 302 Found\r\nLocation: http://fixture.example.com/unsafe.css\r\nContent-Length: 0\r\n",
+                5 => "HTTP/1.1 302 Found\r\nLocation: https://cdn.example.com/other.css\r\nContent-Length: 0\r\n",
+                6 => "HTTP/1.1 302 Found\r\nLocation: /styles/site.css\r\nContent-Length: 0\r\n",
                 _ => "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nSet-Cookie: secret=blocked\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n"
             };
-            await tls.WriteAsync(Encoding.UTF8.GetBytes(response + "Connection: close\r\n\r\n" + (index is 0 or 4 ? body : "")), token);
+            await tls.WriteAsync(Encoding.UTF8.GetBytes(response + "Connection: close\r\n\r\n" + (index is 0 or 4 or 7 or 8 ? body : "")), token);
         }
     }
 }

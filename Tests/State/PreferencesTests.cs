@@ -15,12 +15,13 @@ internal static class PreferencesTests
             File.WriteAllText(file, "{\"Mode\":\"dark\",\"IsBackgroundMuted\":false,\"ShowPageImages\":false,\"ShowPageVideos\":true}");
             var store = new AppearanceStore(root);
             Check(!store.LoadFailed && store.Current.Language == "en" && store.Current.Mode == "dark", "old preferences load with English as the additive default");
-            var value = store.Current with { AllowCssStylesheets = true, Language = "ja", ReaderFont = "Segoe UI", ReaderSize = 19, IsReaderSizeCustom = true, ReaderColors = new Dictionary<string, string> { ["text"] = "#aabbcc" } };
+            var value = store.Current with { AllowCssStylesheets = true, PreferTransparentBackground = false, PageTransparency = .67, Language = "ja", ReaderFont = "Segoe UI", ReaderSize = 19, IsReaderSizeCustom = true, ReaderColors = new Dictionary<string, string> { ["text"] = "#aabbcc" } };
             store.Save(value); var reopened = new AppearanceStore(root);
             Check(reopened.Current.Language == "ja" && reopened.Current.ReaderSize == 19 && reopened.Current.ReaderColors["text"] == "#aabbcc", "language and reading preferences persist across restart");
+            Check(!reopened.Current.PreferTransparentBackground && reopened.Current.PageTransparency == .67, "transparency preference and off switch persist");
             Check(reopened.Current.AllowCssStylesheets, "explicit stylesheet-download permission persists across restart");
             Check(!reopened.Current.IsBackgroundMuted && !reopened.Current.ShowPageImages && reopened.Current.ShowPageVideos, "saving reading preferences preserves existing media choices");
-            foreach (var invalid in new[] { value with { Language = "invalid" }, value with { ReaderSize = double.NaN }, value with { ReaderSpacing = 100 }, value with { ReaderColors = new Dictionary<string, string> { ["text"] = "url()" } } })
+            foreach (var invalid in new[] { value with { PageTransparency = 1.1 }, value with { Language = "invalid" }, value with { ReaderSize = double.NaN }, value with { ReaderSpacing = 100 }, value with { ReaderColors = new Dictionary<string, string> { ["text"] = "url()" } } })
             {
                 string before = File.ReadAllText(file);
                 try { store.Save(invalid); throw new Exception("invalid preference saved"); }

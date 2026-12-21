@@ -12,6 +12,11 @@ public sealed partial class App : Application
         lifetimeWindow = new Window();
         try
         {
+            if (Environment.GetCommandLineArgs().Contains("--yahoo-layout"))
+            {
+                Write(new { passed = true, layout = await YahooLayoutTests.Run() });
+                return;
+            }
             using var network = new PageNetworkProbe();
             using var transport = new TorWebClient((int?)null);
             var page = new TextPage("https://example.com/", "Layout", [new("before\n"), new("", Media: new("http://example.invalid/blocked.png", PageMediaKind.Image, "image")), new("between\n"), new("", Media: new("http://example.invalid/blocked.mp4", PageMediaKind.Video, "video")), new("after\n")]);
@@ -51,5 +56,5 @@ public sealed partial class App : Application
         catch (Exception error) { Environment.ExitCode = 1; Write(new { passed = false, error = error.ToString(), checks }); }
         finally { lifetimeWindow.Close(); Exit(); }
     }
-    private static void Write(object report) => System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TORB-layout-verification.json"), System.Text.Json.JsonSerializer.Serialize(report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    private static void Write(object report) => System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), Environment.GetCommandLineArgs().Contains("--yahoo-layout") ? "TORB-yahoo-layout.json" : "TORB-layout-verification.json"), System.Text.Json.JsonSerializer.Serialize(report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 }

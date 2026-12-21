@@ -125,11 +125,11 @@ public sealed partial class TorWebClient : IDisposable
         var text = await reader.ReadToEndAsync(ct);
         return new(text, uri.AbsoluteUri, media!);
     }
-    private async Task<(HttpResponseMessage Response, Uri Url)> OpenResponseAsync(Uri uri, string accept, CancellationToken ct)
+    private async Task<(HttpResponseMessage Response, Uri Url)> OpenResponseAsync(Uri uri, string accept, CancellationToken ct, Func<Uri, bool>? allowTarget = null)
     {
         for (int redirects = 0; redirects <= 8; redirects++)
         {
-            if (!UrlPolicy.Allowed(uri)) throw new InvalidDataException("このアドレスへの接続は禁止しています。");
+            if (!UrlPolicy.Allowed(uri) || allowTarget?.Invoke(uri) == false) throw new InvalidDataException("このアドレスへの接続は禁止しています。");
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Accept.ParseAdd(accept);
             request.Headers.CacheControl = new() { NoCache = true, NoStore = true };

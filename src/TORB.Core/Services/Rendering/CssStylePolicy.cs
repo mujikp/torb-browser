@@ -27,11 +27,12 @@ internal static class CssStylePolicy
             }
             return string.Join("\n", accepted);
         }
-        return FilterRules(CreateParser().ParseStyleSheet(css).Rules, 0);
+        return FilterRules(CreateParser().ParseStyleSheet(css).Rules, 0).Replace("</", @"<\2f ", StringComparison.Ordinal);
     }
-    internal static string SanitizeDeclaration(string css) => Filter(CreateParser().ParseDeclaration(css));
+    internal static string SanitizeDeclaration(string css, bool clearBackground) => Filter(CreateParser().ParseDeclaration(css), clearBackground);
     private static CssParser CreateParser() => new(new CssParserOptions { IsIncludingUnknownDeclarations = true, IsToleratingInvalidSelectors = true });
-    private static string Filter(ICssStyleDeclaration? style) => style == null ? "" : string.Join(";", style
+    private static string Filter(ICssStyleDeclaration? style, bool clearBackground = false) => style == null ? "" : string.Join(";", style
+        .Where(property => !clearBackground || !property.Name.StartsWith("background", StringComparison.OrdinalIgnoreCase))
         .Where(property => property.Name is not ("behavior" or "-moz-binding") && property.Value.Length < 16_384 && !HasResource(property.Value))
         .Select(property => property.Name + ":" + property.Value + (property.IsImportant ? "!important" : "")));
     private static bool HasResource(string value) => value.Contains('\\') || new[] { "url", "image-set", "expression", "paint(", "src(" }.Any(word => value.Contains(word, StringComparison.OrdinalIgnoreCase));

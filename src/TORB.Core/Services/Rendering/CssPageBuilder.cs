@@ -4,34 +4,18 @@ using System.Globalization;
 namespace TORB;
 internal static class CssPageBuilder
 {
-    internal static IReadOnlyList<Uri> GetStylesheets(TextPage page)
-    {
-        using var document = new HtmlParser().ParseDocument(page.OriginalSourceHtml ?? page.SourceHtml ?? "");
-        return document.QuerySelectorAll("link[rel~='stylesheet'][href]").Select(link => Resolve(page.Url, link.GetAttribute("href")))
-            .Where(uri => uri != null && UrlPolicy.Allowed(uri)).Cast<Uri>().Distinct().Take(8).ToArray();
-    }
-    internal static CssPageSnapshot Build(TextPage page, AppearanceSettings settings, IReadOnlyList<string> sheets, string documentUrl)
+    internal static CssPageSnapshot Build(TextPage page, AppearanceSettings settings, IReadOnlyList<(string Css, string? Media)> sheets, string documentUrl)
     {
         using var document = new HtmlParser().ParseDocument(page.SourceHtml ?? "");
         using var original = new HtmlParser().ParseDocument(page.OriginalSourceHtml ?? page.SourceHtml ?? "");
         var allowed = original.QuerySelectorAll("img,video").Select(element => HtmlMediaReferences.Read(element, page.Url)?.Url).Where(url => url != null).ToHashSet(StringComparer.Ordinal);
         var media = document.QuerySelectorAll("img,video").ToDictionary(element => element, element => HtmlMediaReferences.Read(element, page.Url));
-        var references = GetStylesheets(page);
-        foreach (var link in document.QuerySelectorAll("link[rel~='stylesheet'][href]"))
-        {
-            int index = Array.IndexOf(references.ToArray(), Resolve(page.Url, link.GetAttribute("href")));
-            if (index < 0 || index >= sheets.Count) continue;
-            var style = document.CreateElement("style"); style.TextContent = CssStylePolicy.Sanitize(sheets[index]);
-            if (link.GetAttribute("media") is { } mediaQuery) style.SetAttribute("media", mediaQuery);
-            link.Replace(style);
-        }
-        foreach (var element in document.QuerySelectorAll("script,link,base,iframe,frame,object,embed,applet,svg,math,template,meta[http-equiv]")) element.Remove();
-        foreach (var style in document.QuerySelectorAll("style")) style.TextContent = CssStylePolicy.Sanitize(style.TextContent);
+        foreach (var element in document.QuerySelectorAll("script,link,style,base,iframe,frame,object,embed,applet,svg,math,template,meta[http-equiv]")) element.Remove();
         foreach (var element in document.All.ToArray())
         {
             foreach (var attribute in element.Attributes.ToArray())
                 if (attribute.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase) || attribute.Name is "src" or "srcset" or "action" or "formaction" or "ping" or "background" or "poster" or "target" or "download") element.RemoveAttribute(attribute.Name);
-            if (element.HasAttribute("style")) element.SetAttribute("style", CssStylePolicy.SanitizeDeclaration(element.GetAttribute("style")!));
+            if (element.HasAttribute("style")) element.SetAttribute("style", CssStylePolicy.SanitizeDeclaration(element.GetAttribute("style")!, settings.PreferTransparentBackground));
             if (element.LocalName is "input" or "button" or "textarea" or "select") element.SetAttribute("disabled", "");
             if (element.HasAttribute("href"))
             {
@@ -77,6 +61,13 @@ internal static class CssPageBuilder
         string background = settings.Mode == "dark" ? "#181b20" : settings.Mode == "sepia" ? "#f5ebd2" : "#ffffff";
         defaults.TextContent = "html{color:" + color + ";background:" + background + "}body{margin:24px}img{max-width:100%;height:auto}*,*::before,*::after{animation:none!important;transition:none!important}";
         document.Head.InsertBefore(defaults, document.Head.ChildNodes.Skip(1).FirstOrDefault());
+        foreach (var sheet in sheets)
+        {
+            var style = document.CreateElement("style");
+            style.TextContent = sheet.Css;
+            if (sheet.Media != null) style.SetAttribute("media", sheet.Media);
+            document.Head.AppendChild(style);
+        }
         var overrides = document.CreateElement("style"); overrides.TextContent = CssReadingStyle.Build(settings); document.Head.AppendChild(overrides);
         return new("<!doctype html>" + document.DocumentElement!.OuterHtml, images, videos);
     }

@@ -5,6 +5,7 @@ namespace TORB.Desktop;
 internal sealed partial class BrowserWindow
 {
     private ComboBox? readerFontChoice;
+    private NumberBox? pageTransparencyChoice;
     private NumberBox? readerSizeChoice, readerSpacingChoice, readerLineHeightChoice;
     private bool isRefreshingReading;
     private readonly Dictionary<NumberBox, double> committedNumbers = [];
@@ -33,8 +34,19 @@ internal sealed partial class BrowserWindow
         AddNumber(new("Image hold (seconds)", Appearance.HoldSeconds, 1, 3600), async value => await UpdateAppearanceAsync(Appearance with { HoldSeconds = value }));
         AddNumber(new("Fade (seconds)", Appearance.FadeSeconds, .1, 30), async value => await UpdateAppearanceAsync(Appearance with { FadeSeconds = value }));
         AddNumber(new("Menu opacity (%)", Appearance.MenuOpacity * 100, 0, 98), async value => await UpdateAppearanceAsync(Appearance with { MenuOpacity = value / 100 }));
+        var transparent = new ToggleSwitch { IsOn = Appearance.PreferTransparentBackground };
+        localize.Add(() => transparent.Header = T("Prefer local background over site colors"));
+        settingsBody.Children.Add(transparent);
+        pageTransparencyChoice = AddNumber(new("Page transparency (%)", (Appearance.PageTransparency ?? 1 - Appearance.MenuOpacity) * 100, 0, 100),
+            async value => await UpdateAppearanceAsync(Appearance with { PageTransparency = value / 100 }));
+        pageTransparencyChoice.IsEnabled = transparent.IsOn;
+        transparent.Toggled += async (_, _) =>
+        {
+            await UpdateAppearanceAsync(Appearance with { PreferTransparentBackground = transparent.IsOn });
+            pageTransparencyChoice.IsEnabled = Appearance.PreferTransparentBackground;
+        };
         var stylesheets = new ToggleSwitch { IsOn = Appearance.AllowCssStylesheets };
-        localize.Add(() => stylesheets.Header = T("Allow HTTPS stylesheet downloads"));
+        localize.Add(() => stylesheets.Header = T("Allow HTTPS stylesheets from other hosts"));
         stylesheets.Toggled += async (_, _) => await UpdateAppearanceAsync(Appearance with { AllowCssStylesheets = stylesheets.IsOn });
         settingsBody.Children.Add(stylesheets);
         AddReadingSettings();
@@ -52,7 +64,7 @@ internal sealed partial class BrowserWindow
         settingsBody.Children.Add(Command("Remove selected saved section", () => Save(() =>
         { if (savedSections.SelectedItem is ListViewItem { Tag: SiteRule rule }) { runtime.Storage.Sections.Remove(rule.Domain); RefreshSite(); } })));
         var privacy = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        localize.Add(() => privacy.Text = T("HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. HTTPS stylesheets require your permission and use the selected connection. External scripts and JS network access are blocked."));
+        localize.Add(() => privacy.Text = T("HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts and JS network access are blocked."));
         settingsBody.Children.Add(privacy);
     }
     private void AddReadingSettings()
@@ -119,8 +131,10 @@ internal sealed partial class BrowserWindow
             scroll.ChangeView(null, offset, null, true);
         }
         ApplyTheme();
-        if (runtime.CurrentPage is { IsCssEnabled: true } cssPage && (refreshText || previousAppearance.Mode != next.Mode || previousAppearance.ShowPageImages != next.ShowPageImages || previousAppearance.ShowPageVideos != next.ShowPageVideos || previousAppearance.AllowCssStylesheets != next.AllowCssStylesheets))
-            await cssDocument.ShowAsync(cssPage, runtime.CurrentTransport, next);
+        if (runtime.CurrentPage is { IsCssEnabled: true } && (refreshText ||
+            previousAppearance.PreferTransparentBackground != next.PreferTransparentBackground ||
+            previousAppearance.PageTransparency != next.PageTransparency || previousAppearance.MenuOpacity != next.MenuOpacity || previousAppearance.Mode != next.Mode || previousAppearance.ShowPageImages != next.ShowPageImages || previousAppearance.ShowPageVideos != next.ShowPageVideos || previousAppearance.AllowCssStylesheets != next.AllowCssStylesheets))
+            await RefreshCssAppearanceAsync();
         await background.ApplyAsync(next, runtime.Storage.Appearance.BackgroundPath);
         RefreshPlayback();
     }
@@ -132,6 +146,7 @@ internal sealed partial class BrowserWindow
             if (readerFontChoice != null) readerFontChoice.SelectedItem = Appearance.ReaderFont ?? "Default";
             void Set(NumberBox? choice, double value)
             { if (choice != null) { committedNumbers[choice] = value; choice.Value = value; } }
+            Set(pageTransparencyChoice, (Appearance.PageTransparency ?? 1 - Appearance.MenuOpacity) * 100);
             Set(readerSizeChoice, Appearance.ReaderSize);
             Set(readerSpacingChoice, Appearance.ReaderSpacing);
             Set(readerLineHeightChoice, Appearance.ReaderLineHeight);
@@ -147,7 +162,10 @@ internal sealed partial class BrowserWindow
         statusGroup.Background = new SolidColorBrush(tint);
         root.Background = new SolidColorBrush(Appearance.Mode == "dark" ? Microsoft.UI.Colors.Black : Appearance.Mode == "sepia" ? Windows.UI.Color.FromArgb(255, 245, 235, 210) : Microsoft.UI.Colors.White);
         foreach (var heading in tabHeaders) heading.Background = new SolidColorBrush(tint);
-        readerHost.Background = new SolidColorBrush(document?.ReadColor("background") ?? Microsoft.UI.Colors.Transparent);
+        var paper = document?.ReadColor("background") ?? Microsoft.UI.Colors.Transparent;
+        if (Appearance.PreferTransparentBackground && paper.A != 0)
+            paper.A = isReadingPriority ? (byte)(255 * (1 - (Appearance.PageTransparency ?? 1 - Appearance.MenuOpacity))) : (byte)0;
+        readerHost.Background = new SolidColorBrush(paper);
         document?.SetReadingPriority(isReadingPriority);
         if (readingPriority != null) readingPriority.Content = T(isReadingPriority ? "Background focus" : "Reading focus");
     }

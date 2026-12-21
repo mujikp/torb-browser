@@ -3,7 +3,9 @@ internal sealed partial class BrowserWindow
 {
     private static readonly IReadOnlyDictionary<string, string> Japanese = new Dictionary<string, string>
     {
-        ["Reload"] = "再読み込み", ["Allow HTTPS stylesheet downloads"] = "HTTPSのCSSファイル取得を許可する",
+        ["Prefer local background over site colors"] = "サイトの背景色より端末の背景を優先する", ["Page transparency (%)"] = "ページの透過率 (%)",
+        ["New tab"] = "新しいタブ", ["Close tab"] = "タブを閉じる", ["Remove this bookmark"] = "このお気に入りを削除",
+        ["Reload"] = "再読み込み", ["Allow HTTPS stylesheets from other hosts"] = "他のホストからのHTTPS CSS取得を許可する",
         ["Stop"] = "中止", ["Apply"] = "適用", ["Reset"] = "初期値", ["Reset reading style"] = "読書表示を初期値に戻す", ["Clear page and history"] = "本文と履歴を消去",
         ["Background focus"] = "背景を優先", ["Page"] = "ページ", ["Background"] = "背景", ["Site"] = "サイト", ["Settings"] = "設定", ["Close"] = "閉じる",
         ["Go"] = "移動", ["Bookmarks"] = "お気に入り", ["Bookmark this page"] = "このページを登録",
@@ -21,7 +23,7 @@ internal sealed partial class BrowserWindow
         ["Read selected"] = "選択範囲を読む", ["Cancel"] = "キャンセル", ["Select an HTML opening tag"] = "HTMLの開始タグを選択",
         ["Review HTTP references"] = "HTTP参照の確認", ["Allow once"] = "今回のみ許可",
         ["HTTP references were found. These addresses will not be contacted. Allow this captured HTTPS page once?"] = "HTTP参照が見つかりました。参照先には通信しません。取得済みのHTTPS本文を今回のみ表示しますか？",
-        ["HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. HTTPS stylesheets require your permission and use the selected connection. External scripts and JS network access are blocked."] = "HTTPSのみ。HTTP参照のある本文は毎回確認し、HTTP通信は許可後も遮断します。Cookieは送信・保存しません。HTTPSのCSS取得は明示許可した場合だけ選択中の接続を使います。外部JSとJS通信は禁止です。"
+        ["HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts and JS network access are blocked."] = "HTTPSのみ。HTTP参照のある本文は毎回確認し、HTTP通信は許可後も遮断します。Cookieは送信・保存しません。CSSは選択中の経路で同一ホストから取得します。www.yahoo.co.jp では s.yimg.jp も許可します。外部JSとJS通信は禁止です。"
     };
     private string T(string english) => Appearance.Language == "ja" && Japanese.TryGetValue(english, out var translated) ? translated : english;
     private void RefreshLanguage()
@@ -32,6 +34,7 @@ internal sealed partial class BrowserWindow
         address.PlaceholderText = Appearance.Language == "ja" ? "HTTPS URL または検索語" : "HTTPS URL or search";
         if (images != null) images.Content = T("Image") + " " + (Appearance.ShowPageImages ? "ON" : "OFF");
         if (videos != null) videos.Content = T("Video") + " " + (Appearance.ShowPageVideos ? "ON" : "OFF");
+        RefreshPageTabs(); RefreshBookmarks();
         RefreshExecutionButtons();
         RefreshPlayback(); RefreshSite();
     }

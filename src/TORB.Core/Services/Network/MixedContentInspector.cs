@@ -32,7 +32,7 @@ public static class MixedContentInspector
                 "object" => ["data"],
                 "image" or "use" => ["href", "xlink:href"],
                 "input" when el.GetAttribute("type")?.Equals("image", StringComparison.OrdinalIgnoreCase) == true => ["src"],
-                "link" when (el.GetAttribute("rel") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(x => new[] { "stylesheet", "icon", "preload", "modulepreload", "prefetch", "manifest", "apple-touch-icon" }.Contains(x, StringComparer.OrdinalIgnoreCase)) => ["href"],
+                "link" when (el.GetAttribute("rel") ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(x => new[] { "stylesheet", "icon", "preload", "modulepreload", "prefetch", "manifest", "apple-touch-icon" }.Contains(x, StringComparer.OrdinalIgnoreCase)) => ["href"],
                 "body" or "table" or "td" or "th" => ["background"],
                 _ => Array.Empty<string>()
             };

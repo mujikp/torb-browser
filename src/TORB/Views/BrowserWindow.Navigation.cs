@@ -25,7 +25,10 @@ internal sealed partial class BrowserWindow
         stop.Click += (_, _) => { runtime.Stop(); document?.StopMedia(); cssDocument.Stop(); };
         statusGroup.Children.Add(feedback); statusGroup.Children.Add(stop); statusGroup.Children.Add(pageMediaFeedback); statusGroup.Children.Add(mediaFeedback);
         statusGroup.HorizontalAlignment = HorizontalAlignment.Left;
-        panel.Children.Add(navigation); panel.Children.Add(statusGroup);
+        panel.Children.Add(BuildPageBar());
+        panel.Children.Add(navigation);
+        panel.Children.Add(BuildBookmarkBar());
+        panel.Children.Add(statusGroup);
         return panel;
     }
     private void ShowBookmarks()
@@ -33,11 +36,11 @@ internal sealed partial class BrowserWindow
         var menu = new MenuFlyout();
         void Add(string title, Action action)
         { var item = new MenuFlyoutItem { Text = title }; item.Click += (_, _) => action(); menu.Items.Add(item); }
-        Add(T("Bookmark this page"), () => Save(() => { if (runtime.CurrentPage is { } page) runtime.Storage.Bookmarks.Add(page.Title, new Uri(page.Url)); }));
+        Add(T("Bookmark this page"), () => Save(() => { if (runtime.CurrentPage is { } page) runtime.Storage.Bookmarks.Add(page.Title, new Uri(page.Url)); RefreshBookmarks(); }));
         foreach (var bookmark in runtime.Storage.Bookmarks.Items)
             Add(bookmark.Title, async () => await runtime.NavigateAsync(bookmark.Url));
         if (runtime.CurrentPage is { } current)
-            Add(T("Remove this bookmark"), () => Save(() => runtime.Storage.Bookmarks.Remove(current.Url)));
+            Add(T("Remove this bookmark"), () => Save(() => { runtime.Storage.Bookmarks.Remove(current.Url); RefreshBookmarks(); }));
         menu.ShowAt(statusGroup);
     }
     private readonly SemaphoreSlim dialogGate = new(1);

@@ -10,14 +10,17 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     private readonly RuntimeLimits limits;
     private TorSession? tor;
     private bool isDisposed;
-    private readonly List<string> history = [];
-    private int historyIndex = -1;
-    private TextPage? preparedPage;
+    private readonly List<BrowserTab> tabs = [new()];
+    internal IReadOnlyList<BrowserTab> Tabs => tabs;
+    internal BrowserTab ActiveTab { get; private set; }
+    private List<string> history => ActiveTab.History;
+    private int historyIndex { get => ActiveTab.HistoryIndex; set => ActiveTab.HistoryIndex = value; }
+    private TextPage? preparedPage { get => ActiveTab.Prepared; set => ActiveTab.Prepared = value; }
     internal BrowserStorage Storage { get; }
     internal OperationChannel Navigation { get; } = new();
     internal OperationChannel Connection { get; } = new();
-    internal TextPage? CurrentPage { get; private set; }
-    internal PageExecutionOptions Options { get; private set; } = new(false, false);
+    internal TextPage? CurrentPage { get => ActiveTab.Page; private set => ActiveTab.Page = value; }
+    internal PageExecutionOptions Options { get => ActiveTab.Options; private set => ActiveTab.Options = value; }
     internal PageExecutionOptions RequestedOptions { get; private set; } = new(false, false);
     internal bool IsUsingTor { get; private set; }
     internal bool IsReady { get; private set; } = true;
@@ -37,6 +40,7 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     internal BrowserRuntime(BrowserStorage? storage = null, Func<Uri, CancellationToken, Task<TextPage>>? fetch = null,
         Func<Action<string>, CancellationToken, Task>? prepareTor = null, RuntimeLimits? limits = null)
     {
+        ActiveTab = tabs[0];
         Storage = storage ?? new BrowserStorage();
         this.fetch = fetch ?? ((uri, token) => CurrentTransport.GetAsync(uri, token));
         this.prepareTor = prepareTor;
@@ -62,6 +66,7 @@ internal sealed partial class BrowserRuntime : IAsyncDisposable
     internal void ClearPage()
     {
         Navigation.Stop(); RetiringPage?.Invoke();
+        ActiveTab.ScrollOffset = 0;
         history.Clear(); historyIndex = -1;
         preparedPage = CurrentPage = null;
         Options = RequestedOptions = new(false, false);
