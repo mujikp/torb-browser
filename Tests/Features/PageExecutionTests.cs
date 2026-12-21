@@ -45,6 +45,14 @@ internal static class PageExecutionTests
         Check(!protectedPage.Spans.Any(span => span.Media != null) && !protectedPage.SourceHtml!.Contains("leak?value"), "JS-created media cannot trigger the native page-media downloader");
         var ready = await PageExecution.PrepareAsync(PageParser.Parse("<p id='out'>WAIT</p><script>document.addEventListener('DOMContentLoaded',function(){document.getElementById('out').textContent='READY';});</script>", address), new(false, true), CancellationToken.None);
         Check(Body(ready).Contains("READY"), "bounded DOMContentLoaded handlers produce the readable snapshot");
+        var partial = PageParser.Parse("<p id='out'>original</p><script>missingLibrary.start()</script><script>fetch('/deny')</script><script>document.getElementById('out').textContent='after'</script>", address);
+        foreach (bool enableCss in new[] { false, true })
+        {
+            var result = await PageExecution.PrepareAsync(partial, new(enableCss, true), CancellationToken.None);
+            Check(result.IsScriptEnabled && result.ScriptErrors == 2 && Body(result).Contains("after"), "page errors do not prevent later inline scripts with CSS " + enableCss);
+            var reset = await PageExecution.PrepareAsync(result, new(enableCss, false), CancellationToken.None);
+            Check(!reset.IsScriptEnabled && reset.ScriptErrors == 0 && Body(reset).Contains("original"), "JS OFF resets errors and content with CSS " + enableCss);
+        }
         Check(network.Requests.IsEmpty, "CSS and inline JS cause no DNS resolution, socket connections or HTTP requests");
         var clock = Stopwatch.StartNew();
         try

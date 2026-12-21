@@ -104,6 +104,8 @@ internal sealed partial class BrowserWindow : Window
         pageMediaFeedback.Text = document?.PendingMedia > 0 ? "MEDIA · LOADING · " + document.PendingMedia : "";
         if (phase == OperationPhase.Done && runtime.CurrentPage?.SectionNotice != null) feedback.Text += " · section.unavailable";
         stop.Visibility = cssDocument.Rendering.Snapshot.IsBusy || runtime.Connection.Snapshot.IsBusy || runtime.Navigation.Snapshot.IsBusy || document?.PendingMedia > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (runtime.CurrentPage is { IsScriptEnabled: true, ScriptErrors: > 0 } pageWithErrors)
+            feedback.Text += $" · JS ERRORS {pageWithErrors.ScriptErrors}";
         AppendCssStatus();
         RefreshExecutionButtons();
         back.IsEnabled = runtime.CanGoBack; forward.IsEnabled = runtime.CanGoForward; reload.IsEnabled = runtime.CanReload;

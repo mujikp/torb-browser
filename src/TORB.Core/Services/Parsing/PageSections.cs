@@ -62,7 +62,7 @@ public static class PageSections
         if (context != null && context != element) label = Describe(context) + " / " + label;
         return label.Length > 300 ? label[..300] : label;
     }
-    public static TextPage Select(TextPage page, string? selector) => page.SourceHtml is { } html ? PageParser.Parse(html, page.Url, selector: selector, allowHttpReferences: page.HttpReferencesApproved) with { IsCssEnabled = page.IsCssEnabled, IsScriptEnabled = page.IsScriptEnabled, OriginalSourceHtml = page.OriginalSourceHtml } : page;
+    public static TextPage Select(TextPage page, string? selector) => page.SourceHtml is { } html ? PageParser.Parse(html, page.Url, selector: selector, allowHttpReferences: page.HttpReferencesApproved) with { ScriptErrors = page.ScriptErrors, IsCssEnabled = page.IsCssEnabled, IsScriptEnabled = page.IsScriptEnabled, OriginalSourceHtml = page.OriginalSourceHtml } : page;
     public static TextPage ApplySaved(TextPage page, SiteRuleStore rules) => rules.Items.FirstOrDefault(x => x.Domain == new Uri(page.Url).IdnHost) is { } rule ? Select(page, rule.Selector) : page;
     public static PageSection? FromSourceSelection(string html, int start, int length)
     {

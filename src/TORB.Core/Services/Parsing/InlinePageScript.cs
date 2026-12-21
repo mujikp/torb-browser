@@ -10,7 +10,7 @@ namespace TORB;
 internal static class InlinePageScript
 {
     private const int MAX_SCRIPT_LENGTH = 500_000, MAX_SCRIPT_COUNT = 32, MAX_HTML_LENGTH = 2_000_000;
-    internal static async Task<string> ExecuteAsync(string html, string url, CancellationToken cancellation)
+    internal static async Task<(string Html, int Errors)> ExecuteAsync(string html, string url, CancellationToken cancellation)
     {
         try
         {
@@ -18,7 +18,7 @@ internal static class InlinePageScript
         }
         catch (OperationCanceledException error) when (!cancellation.IsCancellationRequested) { throw new InvalidDataException("ページ内JSが実行時間の上限に達しました。", error); }
     }
-    private static async Task<string> ExecuteCoreAsync(string html, string url, CancellationToken cancellation)
+    private static async Task<(string Html, int Errors)> ExecuteCoreAsync(string html, string url, CancellationToken cancellation)
     {
         if (html.Length > MAX_HTML_LENGTH)
             throw new InvalidDataException("JSの対象HTMLが大きすぎます。");
@@ -44,12 +44,19 @@ internal static class InlinePageScript
         try
         {
             document.ExecuteScript("(() => { const deny = function() { throw new Error('External communication and asynchronous execution are disabled'); }; for (const name of ['setTimeout','setInterval','requestAnimationFrame','queueMicrotask','fetch','XMLHttpRequest','WebSocket','EventSource','Worker','SharedWorker','open']) { Object.defineProperty(globalThis, name, { value: deny, writable: false, configurable: false }); } if (typeof navigator !== 'undefined' && navigator !== null) Object.defineProperty(navigator, 'sendBeacon', { value: deny, writable: false, configurable: false }); })();");
+            int errors = 0;
             foreach (var script in scripts)
             {
                 budget.Token.ThrowIfCancellationRequested();
                 try
                 {
                     document.ExecuteScript(script);
+                }
+                catch (Jint.Runtime.JavaScriptException)
+                {
+                    // An uncaught page exception ends this script only. Engine limits remain fatal.
+                    budget.Token.ThrowIfCancellationRequested();
+                    errors++;
                 }
                 catch (Exception error) when (error is not OperationCanceledException) { throw new InvalidDataException("ページ内JSを停止しました（エラー、時間、実行量またはメモリの制限）。", error); }
             }
@@ -64,7 +71,7 @@ internal static class InlinePageScript
             string transformed = document.DocumentElement!.OuterHtml;
             if (transformed.Length > MAX_HTML_LENGTH)
                 throw new InvalidDataException("JSが生成した本文が大きすぎます。");
-            return transformed;
+            return (transformed, errors);
         }
         catch (Exception error) when (error is not OperationCanceledException && error is not InvalidDataException)
         {

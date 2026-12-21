@@ -19,6 +19,7 @@ internal static class BrowserRuntimeTests
             await VerifyNavigation(root);
             await VerifyDeadline(Path.Combine(root, "deadline"));
             await VerifyReview(Path.Combine(root, "review"));
+            await VerifyPreparationErrors(Path.Combine(root, "preparation-errors"));
             await VerifyExecution(Path.Combine(root, "execution"));
             await VerifyConnection(Path.Combine(root, "connection"));
             await VerifyConnectionRace(Path.Combine(root, "connection-race"));
@@ -26,6 +27,19 @@ internal static class BrowserRuntimeTests
             Console.WriteLine($"RESULT {passed} browser runtime integration checks passed");
         }
         finally { Directory.Delete(root, true); }
+    }
+    private static async Task VerifyPreparationErrors(string root)
+    {
+        string nested = string.Concat(Enumerable.Repeat("<div>", 150)) + "text" + string.Concat(Enumerable.Repeat("</div>", 150));
+        await using var runtime = new BrowserRuntime(new BrowserStorage(root), (uri, token) => Task.FromResult(new TextPage(uri.AbsoluteUri, "Limits", [new("text")], SourceHtml: nested)));
+        await runtime.NavigateAsync("https://example.com/limits");
+        await runtime.SetExecutionAsync(new(true, false));
+        Check(runtime.Navigation.Snapshot.Phase == OperationPhase.Error && runtime.Navigation.Snapshot.ErrorCode == "page.parse.InvalidDataException", "CSS preparation failure identifies HTML parsing instead of falsely reporting a script failure");
+        Check(!runtime.RequestedOptions.IsCssEnabled && !runtime.RequestedOptions.IsScriptEnabled, "failed preparation restores the last committed CSS/JS buttons");
+        await using var scripts = new BrowserRuntime(new BrowserStorage(root + "-script"), (uri, token) => Task.FromResult(PageParser.Parse("<p>safe</p><script>while(true){}</script>", uri.AbsoluteUri)));
+        await scripts.NavigateAsync("https://example.com/script");
+        await scripts.SetExecutionAsync(new(false, true));
+        Check(scripts.Navigation.Snapshot.ErrorCode == "script.execute.InvalidDataException", "bounded inline-script failure reports the script stage and exception type");
     }
     private static async Task VerifyNavigation(string root)
     {

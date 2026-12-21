@@ -38,6 +38,7 @@ internal sealed partial class BrowserRuntime
             });
             if (committed) PageChanged?.Invoke();
         }
+        catch (PagePreparationException error) { operation.Finish(OperationPhase.Error, error.ErrorCode); }
         catch (OperationCanceledException) { operation.Finish(OperationPhase.Stopped); }
         catch (HttpRequestException error) { operation.Finish(OperationPhase.Error, HasTlsFailure(error) ? "network.tls" : "network.failed"); }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -79,8 +80,9 @@ internal sealed partial class BrowserRuntime
             bool committed = operation.Publish(() => { Options = options; preparedPage = prepared; CurrentPage = visible; DocumentVersion++; });
             if (committed) PageChanged?.Invoke();
         }
+        catch (PagePreparationException error) { operation.Finish(OperationPhase.Error, error.ErrorCode); }
         catch (OperationCanceledException) { operation.Finish(OperationPhase.Stopped); }
         catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
-        { operation.Finish(OperationPhase.Error, "script.failed"); }
+        { operation.Finish(OperationPhase.Error, "presentation.failed." + error.GetType().Name); }
     }
 }

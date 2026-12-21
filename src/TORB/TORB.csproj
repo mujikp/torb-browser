@@ -13,7 +13,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>TORB</AssemblyName>
     <RootNamespace>TORB</RootNamespace>
-    <Version>0.3.5</Version>
+    <Version>0.3.6</Version>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableMsixTooling>true</EnableMsixTooling>

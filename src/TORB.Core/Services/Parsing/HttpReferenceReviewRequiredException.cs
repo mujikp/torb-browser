@@ -2,6 +2,7 @@ namespace TORB;
 
 public sealed class HttpReferenceReviewRequiredException : Exception
 {
+    internal int ScriptErrors { get; set; }
     private readonly string html;
     private readonly string? selector;
     public string PageUrl
@@ -22,5 +23,5 @@ public sealed class HttpReferenceReviewRequiredException : Exception
         References = references.OrderBy(value => value, StringComparer.Ordinal).ToArray();
     }
 
-    public TextPage ApproveCurrentPage() => PageParser.Parse(html, PageUrl, selector: selector, allowHttpReferences: true);
+    public TextPage ApproveCurrentPage() => PageParser.Parse(html, PageUrl, selector: selector, allowHttpReferences: true) with { ScriptErrors = this.ScriptErrors };
 }

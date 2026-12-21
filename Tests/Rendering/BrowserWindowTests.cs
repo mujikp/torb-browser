@@ -11,7 +11,7 @@ internal static class BrowserWindowTests
         string directory=Path.Combine(Path.GetTempPath(), "TORB-window-"+Guid.NewGuid().ToString("N"));
         var checks=new List<string>(); int fetches=0;
         var runtime=new BrowserRuntime(new BrowserStorage(directory), (uri, token) =>
-        { fetches++; return Task.FromResult(PageParser.Parse("<style>main{display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main>",uri.AbsoluteUri)); });
+        { fetches++; return Task.FromResult(PageParser.Parse("<style>main{display:grid;grid-template-columns:100px 200px}</style><main><p>First</p><p>Second</p></main><script>missing.start()</script><script>document.querySelector('p').textContent='Updated'</script>",uri.AbsoluteUri)); });
         var window=new BrowserWindow(runtime);
         var root=(Grid)window.Content;
         IEnumerable<DependencyObject> Walk(DependencyObject node)
@@ -44,6 +44,13 @@ internal static class BrowserWindowTests
             await Until(()=>all.OfType<TextBlock>().Any(text=>text.Text.StartsWith("DONE") && !text.Text.Contains("CSS LOADING")) && view.Visibility==Visibility.Visible);
             Check((await view.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.querySelector('main')).display"))=="\"grid\"", "actual Page-tab CSS button reaches the standard engine in the normal main window");
             Check(css.Content as string=="CSS ON" && all.OfType<TextBlock>().Any(text=>text.Text=="DONE"), "main-window CSS completion clears loading and synchronizes its button state");
+            var js = Find("JS OFF");
+            Invoke(js);
+            await Until(() => runtime.CurrentPage?.IsScriptEnabled == true && all.OfType<TextBlock>().Any(text => text.Text.Contains("JS ERRORS 1") && !text.Text.Contains("LOADING")));
+            Check(js.Content as string == "JS ON" && await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('p').textContent") == "\"Updated\"", "JS button keeps CSS layout and applies later scripts after a missing dependency");
+            Invoke(js);
+            await Until(() => runtime.CurrentPage?.IsScriptEnabled == false && all.OfType<TextBlock>().Any(text => text.Text == "DONE"));
+            Check(js.Content as string == "JS OFF" && await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('p').textContent") == "\"First\"", "JS OFF restores original DOM and clears the warning");
             Invoke(css); await Until(()=>runtime.CurrentPage?.IsCssEnabled==false && view.Visibility==Visibility.Collapsed);
             Check(css.Content as string=="CSS OFF" && fetches==2, "actual CSS OFF returns to the native reader without another page fetch");
         }
