@@ -68,13 +68,14 @@ internal sealed partial class BrowserWindow : Window
     }
     private static StackPanel Row() => new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private void Post(Action action) => DispatcherQueue.TryEnqueue(() => { if (!isClosing) action(); });
-    private Button Command(string text, Action execute)
+    private Button Command(string text, Action execute, bool risk = false)
     {
         var button = new Button { Padding = new Thickness(9, 5, 9, 5) };
+        if (risk) RiskButton.Set(button);
         localize.Add(() => button.Content = T(text));
         button.Click += (_, _) => execute(); return button;
     }
-    private Button CommandAsync(string text, Func<Task> execute) => Command(text, async () => await execute());
+    private Button CommandAsync(string text, Func<Task> execute, bool risk = false) => Command(text, async () => await execute(), risk);
     private void RefreshPage()
     {
         RefreshPageTabs();
@@ -123,6 +124,7 @@ internal sealed partial class BrowserWindow : Window
         back.IsEnabled = runtime.CanGoBack; forward.IsEnabled = runtime.CanGoForward; reload.IsEnabled = runtime.CanReload;
         address.IsEnabled = runtime.IsReady;
         isRefreshing = true; connection.SelectedIndex = runtime.IsUsingTor ? 1 : 0; isRefreshing = false;
+        RiskButton.Set(connection, !runtime.IsUsingTor);
     }
     private async void OnClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
     {

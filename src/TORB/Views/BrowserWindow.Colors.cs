@@ -13,7 +13,7 @@ internal sealed partial class BrowserWindow
             {
                 var colors = new Dictionary<string, string>(Appearance.ReaderColors); colors.Remove(key);
                 await UpdateAppearanceAsync(Appearance with { ReaderColors = colors }, true);
-            }));
+            }, risk: true));
             settingsBody.Children.Add(row);
         }
     }

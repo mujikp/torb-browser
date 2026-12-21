@@ -128,6 +128,7 @@ internal sealed partial class BrowserWindow
             {
                 var load = new Button { Content = T(resources.Choice(host) == true ? "Load now" : "Allow and load"),
                     HorizontalAlignment = HorizontalAlignment.Stretch };
+                RiskButton.Set(load);
                 load.Click += async (_, _) => await ApplyAsync(false, host);
                 row.Children.Add(load);
                 choice.SelectionChanged += async (_, _) =>
@@ -198,15 +199,28 @@ internal sealed partial class BrowserWindow
                 RefreshPage();
             }
         }
-        void Add(string text, Action action)
+        Button Add(string text, Action action)
         {
             var button = new Button { Content = T(text), Padding = new Thickness(8, 6, 8, 6) };
             button.Click += (_, _) => action();
             footer.Children.Add(button);
+            return button;
         }
-        Add("Apply once", async () => await ApplyAsync(false));
-        Add("Save and apply", async () => await ApplyAsync(true));
+        var once = Add("Apply once", async () => await ApplyAsync(false));
+        var save = Add("Save and apply", async () => await ApplyAsync(true));
         Add("Close", Hide);
+        void UpdateRisk()
+        {
+            bool allows = choices.Values.Any(choice => choice.SelectedIndex == 1);
+            RiskButton.Set(once, allows);
+            RiskButton.Set(save, allows);
+        }
+        foreach (var choice in choices.Values)
+        {
+            RiskButton.Set(choice, choice.SelectedIndex == 1);
+            choice.SelectionChanged += (_, _) => { RiskButton.Set(choice, choice.SelectedIndex == 1); UpdateRisk(); };
+        }
+        UpdateRisk();
         panel.Visibility = Visibility.Visible;
     }
 }

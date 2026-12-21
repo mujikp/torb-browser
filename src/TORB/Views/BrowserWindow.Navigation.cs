@@ -34,13 +34,13 @@ internal sealed partial class BrowserWindow
     private void ShowBookmarks()
     {
         var menu = new MenuFlyout();
-        void Add(string title, Action action)
-        { var item = new MenuFlyoutItem { Text = title }; item.Click += (_, _) => action(); menu.Items.Add(item); }
+        void Add(string title, Action action, bool risk = false)
+        { var item = new MenuFlyoutItem { Text = title }; if (risk) RiskButton.Set(item); item.Click += (_, _) => action(); menu.Items.Add(item); }
         Add(T("Bookmark this page"), () => Save(() => { if (runtime.CurrentPage is { } page) runtime.Storage.Bookmarks.Add(page.Title, new Uri(page.Url)); RefreshBookmarks(); }));
         foreach (var bookmark in runtime.Storage.Bookmarks.Items)
             Add(bookmark.Title, async () => await runtime.NavigateAsync(bookmark.Url));
         if (runtime.CurrentPage is { } current)
-            Add(T("Remove this bookmark"), () => Save(() => { runtime.Storage.Bookmarks.Remove(current.Url); RefreshBookmarks(); }));
+            Add(T("Remove this bookmark"), () => Save(() => { runtime.Storage.Bookmarks.Remove(current.Url); RefreshBookmarks(); }), risk: true);
         menu.ShowAt(statusGroup);
     }
     private readonly SemaphoreSlim dialogGate = new(1);
@@ -64,7 +64,7 @@ internal sealed partial class BrowserWindow
         content.Children.Add(new TextBlock { Text = review.PageUrl, TextWrapping = TextWrapping.Wrap });
         content.Children.Add(new TextBlock { Text = T("HTTP references were found. These addresses will not be contacted. Allow this captured HTTPS page once?"), TextWrapping = TextWrapping.Wrap });
         content.Children.Add(new TextBox { Text = string.Join(Environment.NewLine, review.References), IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 330 });
-        var dialog = new ContentDialog { Title = T("Review HTTP references"), Content = content, PrimaryButtonText = T("Allow once"), CloseButtonText = T("Cancel"), DefaultButton = ContentDialogButton.Close };
+        var dialog = new ContentDialog { Title = T("Review HTTP references"), Content = content, PrimaryButtonText = T("Allow once"), PrimaryButtonStyle = RiskButton.ApprovalStyle(), CloseButtonText = T("Cancel"), DefaultButton = ContentDialogButton.Close };
         return await ShowModalAsync(dialog, token) == ContentDialogResult.Primary && !token.IsCancellationRequested;
     }
     private void Save(Action action)

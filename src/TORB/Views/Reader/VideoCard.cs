@@ -23,6 +23,7 @@ internal sealed class VideoCard : IDisposable
         driver.View.Height = 300;
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var play = new Button { Content = "Play" }; var pause = new Button { Content = "Pause" };
+        RiskButton.Set(play);
         play.Click += async (_, _) => await PlayAsync(); pause.Click += (_, _) => playback.Pause();
         actions.Children.Add(play); actions.Children.Add(pause);
         var sound = new ToggleSwitch { Header = "Sound", IsOn = false };

@@ -29,7 +29,7 @@ internal sealed partial class BrowserWindow
         settingsBody.Children.Add(CommandAsync("Choose image folder", () => PickBackgroundAsync("images")));
         settingsBody.Children.Add(CommandAsync("Choose video", () => PickBackgroundAsync("video")));
         settingsBody.Children.Add(CommandAsync("Choose video folder", () => PickBackgroundAsync("videos")));
-        settingsBody.Children.Add(CommandAsync("Clear background", () => UpdateAppearanceAsync(Appearance with { BackgroundFile = null, SlideshowFolder = null, VideoFile = null, VideoFolder = null })));
+        settingsBody.Children.Add(CommandAsync("Clear background", () => UpdateAppearanceAsync(Appearance with { BackgroundFile = null, SlideshowFolder = null, VideoFile = null, VideoFolder = null }), risk: true));
         AddChoice("Playback order", ["Sequential", "Random"], Appearance.RandomOrder ? 1 : 0, async value => await UpdateAppearanceAsync(Appearance with { RandomOrder = value == 1 }));
         AddNumber(new("Image hold (seconds)", Appearance.HoldSeconds, 1, 3600), async value => await UpdateAppearanceAsync(Appearance with { HoldSeconds = value }));
         AddNumber(new("Fade (seconds)", Appearance.FadeSeconds, .1, 30), async value => await UpdateAppearanceAsync(Appearance with { FadeSeconds = value }));
@@ -46,13 +46,14 @@ internal sealed partial class BrowserWindow
             pageTransparencyChoice.IsEnabled = Appearance.PreferTransparentBackground;
         };
         var stylesheets = new ToggleSwitch { IsOn = Appearance.AllowCssStylesheets };
+        RiskButton.HighlightOn(stylesheets);
         localize.Add(() => stylesheets.Header = T("Allow HTTPS stylesheets from other hosts"));
         stylesheets.Toggled += async (_, _) => await UpdateAppearanceAsync(Appearance with { AllowCssStylesheets = stylesheets.IsOn });
         settingsBody.Children.Add(stylesheets);
         AddReadingSettings();
         AddColorSettings();
-        settingsBody.Children.Add(CommandAsync("Reset reading style", () => UpdateAppearanceAsync(Appearance with { ReaderFont = null, ReaderSize = 13, ReaderSpacing = 0, ReaderLineHeight = 1.5, ReaderColors = new Dictionary<string, string>(), IsReaderSizeCustom = false, IsReaderSpacingCustom = false, IsReaderLineHeightCustom = false }, true)));
-        settingsBody.Children.Add(Command("Clear page and history", () => { selectedLabel = null; runtime.ClearPage(); }));
+        settingsBody.Children.Add(CommandAsync("Reset reading style", () => UpdateAppearanceAsync(Appearance with { ReaderFont = null, ReaderSize = 13, ReaderSpacing = 0, ReaderLineHeight = 1.5, ReaderColors = new Dictionary<string, string>(), IsReaderSizeCustom = false, IsReaderSpacingCustom = false, IsReaderLineHeightCustom = false }, true), risk: true));
+        settingsBody.Children.Add(Command("Clear page and history", () => { selectedLabel = null; runtime.ClearPage(); }, risk: true));
         settingsBody.Children.Add(siteDescription);
         settingsBody.Children.Add(Command("Save this section for this domain", () => Save(() =>
         {
@@ -62,7 +63,7 @@ internal sealed partial class BrowserWindow
         })));
         settingsBody.Children.Add(savedSections);
         settingsBody.Children.Add(Command("Remove selected saved section", () => Save(() =>
-        { if (savedSections.SelectedItem is ListViewItem { Tag: SiteRule rule }) { runtime.Storage.Sections.Remove(rule.Domain); RefreshSite(); } })));
+        { if (savedSections.SelectedItem is ListViewItem { Tag: SiteRule rule }) { runtime.Storage.Sections.Remove(rule.Domain); RefreshSite(); } }), risk: true));
         var privacy = new TextBlock { TextWrapping = TextWrapping.Wrap };
         localize.Add(() => privacy.Text = T("HTTPS only. HTTP references need your approval for this page. HTTP requests remain blocked. Cookies are never sent or stored. CSS uses the selected connection. Same-host HTTPS stylesheets and s.yimg.jp for www.yahoo.co.jp are allowed. External scripts require domain permission and JS ON. Script network access is blocked."));
         settingsBody.Children.Add(privacy);

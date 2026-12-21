@@ -7,7 +7,7 @@ internal sealed partial class BrowserWindow
     private Button? readingPriority;
     private readonly Border backgroundSourcePlate = new() { Padding = new Thickness(6, 3, 6, 3), CornerRadius = new CornerRadius(4) };
     private readonly TextBlock backgroundSource = new() { MaxWidth = 420, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    private Button? backgroundVisible, backgroundSound, backgroundPlay, backgroundPrevious, images, videos, css, script, pageCss, pageScript;
+    private Button? backgroundVisible, backgroundSound, backgroundPlay, backgroundPrevious, images, videos, css, script, pageCss, pageScript, saveDefaults;
     private FrameworkElement BuildTabs()
     {
         var tabs = new Pivot { Margin = new Thickness(8, 0, 8, 0), Padding = new Thickness(0) };
@@ -47,8 +47,9 @@ internal sealed partial class BrowserWindow
         css = CommandAsync("CSS OFF", ToggleCssAsync);
         script = CommandAsync("JS OFF", ToggleScriptAsync);
         site.Children.Add(css); site.Children.Add(script);
-        site.Children.Add(Command("Save CSS and JS defaults", () => Save(() => runtime.SaveExecutionDefaults(runtime.Options))));
-        site.Children.Add(Command("Reset CSS and JS defaults", () => Save(() => runtime.SaveExecutionDefaults(new()))));
+        saveDefaults = Command("Save CSS and JS defaults", () => Save(() => runtime.SaveExecutionDefaults(runtime.Options)));
+        site.Children.Add(saveDefaults);
+        site.Children.Add(Command("Reset CSS and JS defaults", () => Save(() => runtime.SaveExecutionDefaults(new())), risk: true));
         Add("Site", site);
         return tabs;
     }
@@ -69,10 +70,20 @@ internal sealed partial class BrowserWindow
     private Task ToggleScriptAsync() => runtime.SetExecutionAsync(runtime.RequestedOptions with { IsScriptEnabled = !runtime.RequestedOptions.IsScriptEnabled });
     private void RefreshExecutionButtons()
     {
-        if (images != null) images.Content = T("Image") + " " + (PageAppearance.ShowPageImages ? "ON" : "OFF");
-        if (videos != null) videos.Content = T("Video") + " " + (PageAppearance.ShowPageVideos ? "ON" : "OFF");
-        foreach (var button in new[] { css, pageCss }) if (button != null) button.Content = "CSS " + (runtime.RequestedOptions.IsCssEnabled ? "ON" : "OFF");
-        foreach (var button in new[] { script, pageScript }) if (button != null) button.Content = "JS " + (runtime.RequestedOptions.IsScriptEnabled ? "ON" : "OFF");
+        static void Show(Button? button, string label, bool enabled)
+        {
+            if (button == null) return;
+            button.Content = label + (enabled ? " ON" : " OFF");
+            RiskButton.Set(button, enabled);
+        }
+        Show(images, T("Image"), PageAppearance.ShowPageImages);
+        Show(videos, T("Video"), PageAppearance.ShowPageVideos);
+        var options = runtime.RequestedOptions;
+        Show(css, "CSS", options.IsCssEnabled);
+        Show(pageCss, "CSS", options.IsCssEnabled);
+        Show(script, "JS", options.IsScriptEnabled);
+        Show(pageScript, "JS", options.IsScriptEnabled);
+        if (saveDefaults != null) RiskButton.Set(saveDefaults, runtime.Options.IsCssEnabled || runtime.Options.IsScriptEnabled);
     }
     private void RefreshPlayback()
     {

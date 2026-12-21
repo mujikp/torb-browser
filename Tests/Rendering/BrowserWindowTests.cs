@@ -6,6 +6,10 @@ using TORB.Desktop;
 namespace TORB.LayoutVerification;
 internal static class BrowserWindowTests
 {
+    private static bool Red(Control control) =>
+        control.Background is Microsoft.UI.Xaml.Media.SolidColorBrush { Color: { A: 255, R: 153, G: 75, B: 76 } } &&
+        control.Foreground is Microsoft.UI.Xaml.Media.SolidColorBrush { Color: { A: 255, R: 255, G: 255, B: 255 } };
+
     internal static async Task<IReadOnlyList<string>> Run()
     {
         string directory=Path.Combine(Path.GetTempPath(), "TORB-window-"+Guid.NewGuid().ToString("N"));
@@ -41,8 +45,21 @@ internal static class BrowserWindowTests
             Check(chrome.Orientation == Orientation.Vertical && rows[0] == address && rows[1] == pageTab && rows[2] == bookmark &&
                 rows.Take(3).All(row => row.Visibility == Visibility.Visible),
                 "toolbar order in the production window: address, page tabs, bookmarks");
+            bool Both(string label, bool red)
+            {
+                var pair = all.OfType<Button>().Where(button => button.Content as string == label).ToArray();
+                return pair.Length == 2 && pair.All(button => Red(button) == red);
+            }
+            Check(Both("CSS OFF", false) && Both("JS OFF", false) && !Red(Find("Settings")) &&
+                Red(Find("Clear page and history")) && Red(Find("Reset reading style")) &&
+                Red(all.OfType<ComboBox>().Single(box => box.Items.Contains("Direct"))),
+                "red direct connection and destructive actions, normal settings and OFF buttons");
             Invoke(Find("CSS OFF")); await Until(() => runtime.Options.IsCssEnabled);
+            await Until(() => Both("CSS ON", true));
+            Check(Both("JS OFF", false), "CSS is red on both toolbars while JS stays neutral");
             Invoke(Find("JS OFF")); await Until(() => runtime.Options.IsScriptEnabled);
+            await Until(() => Both("JS ON", true));
+            Check(Both("CSS ON", true) && Red(Find("Save CSS and JS defaults")), "CSS, JS and saving enabled defaults are red");
             Invoke(Find("Save CSS and JS defaults"));
             await Until(() => runtime.Storage.Appearance.Current.DefaultScriptEnabled);
             await using (var reopened = new BrowserRuntime(new BrowserStorage(directory)))
@@ -55,7 +72,8 @@ internal static class BrowserWindowTests
             await using (var reopened = new BrowserRuntime(new BrowserStorage(directory)))
                 Check(reopened.Options == new PageExecutionOptions(), "reset restores CSS and JS OFF after reopening");
             await runtime.SetExecutionAsync(new(false, false));
-            await Until(() => all.OfType<Button>().Any(button => button.Content as string == "CSS OFF"));
+            await Until(() => Both("CSS OFF", false) && Both("JS OFF", false));
+            Check(!Red(Find("Save CSS and JS defaults")), "turning off both features restores normal colors");
             var isolated = new PageResources(new Uri("https://example.com/"), runtime.Storage.Domains);
             const string snapshot = "https://torb.invalid/snapshot";
             var scriptUrl = new Uri("https://assets.example.com/test.js");
@@ -124,8 +142,11 @@ internal static class BrowserWindowTests
             await Until(() => pane.Visibility == Visibility.Visible && Walk(pane).OfType<ComboBox>().Any());
             Check(Walk(pane).OfType<TextBlock>().Any(text => text.Text.Contains("assets.example.com")) &&
                 Walk(pane).OfType<TextBlock>().Count(text => text.Text.Contains(".css")) == 2, "right pane groups files under one host");
+            Button PaneButton(string label) => Walk(pane).OfType<Button>().Single(button => button.Content as string == label);
+            Check(Red(PaneButton("Allow and load")) && !Red(PaneButton("Close")), "red immediate grant, neutral close");
             var choice = Walk(pane).OfType<ComboBox>().Single();
             choice.SelectedIndex = 2;
+            Check(!Red(choice) && !Red(PaneButton("Save and apply")), "blocking a host stays neutral");
             Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Save and apply"));
             await Until(() => pane.Visibility == Visibility.Collapsed && runtime.Storage.Domains.Rules.ContainsKey("assets.example.com"));
             Check(new BrowserStorage(directory).Domains.Rules["assets.example.com"] == false, "Save and apply persists the host denial to a new browser storage instance");
@@ -144,6 +165,8 @@ internal static class BrowserWindowTests
             Invoke(Find("External files"));
             await Until(() => pane.Visibility == Visibility.Visible);
             Walk(pane).OfType<ComboBox>().Single().SelectedIndex = 1;
+            Check(Red(Walk(pane).OfType<ComboBox>().Single()) && Red(PaneButton("Apply once")) && Red(PaneButton("Save and apply")),
+                "domain permission and grant buttons turn red together");
             Invoke(Walk(pane).OfType<Button>().Single(button => button.Content as string == "Apply once"));
             await Until(() => runtime.ActiveTab.Resources?.Choice("assets.example.com") == true);
             Check(!new BrowserStorage(directory).Domains.Rules["assets.example.com"], "a temporary permission leaves the saved rule unchanged");
@@ -213,6 +236,8 @@ internal static class BrowserWindowTests
                 runtime.CurrentPage!.ScriptErrors != 0 || runtime.Storage.Domains.Rules.Count != 0 ||
                 page.Files.Any(file => file.Kind == "JS" && page.ScriptResult(file.Address) != "Executed"))
                 throw new Exception("Page switches or script execution incorrect after granting hosts");
+            if (Walk(root).OfType<Button>().Count(button => button.Content is "CSS ON" or "JS ON" or "Image ON" && Red(button)) != 5)
+                throw new Exception("Automatic permissions did not color the page and site buttons");
             await WaitFor(() => HasText("Image (Loaded)"), "No decoded images");
             string layout = await view.CoreWebView2.ExecuteScriptAsync("""
                 (()=>{const main=document.querySelector("main");
